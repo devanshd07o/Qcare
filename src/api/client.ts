@@ -1,12 +1,12 @@
 // QCare API Client — Frontend ↔ Backend bridge
 // All API calls go through here. Handles auth tokens, refresh, errors.
 
-const API_BASE = import.meta.env['VITE_API_URL'] ?? 'http://localhost:4000/api';
+const API_BASE = import.meta.env['VITE_API_URL'] ?? '/api';
 
 function safeGetStorage(key: string): string | null {
   try {
-    return typeof window !== 'undefined' && typeof localStorage?.getItem === 'function'
-      ? localStorage.getItem(key)
+    return typeof window !== 'undefined' && typeof sessionStorage?.getItem === 'function'
+      ? sessionStorage.getItem(key)
       : null;
   } catch {
     return null;
@@ -15,8 +15,8 @@ function safeGetStorage(key: string): string | null {
 
 function safeSetStorage(key: string, value: string): void {
   try {
-    if (typeof window !== 'undefined' && typeof localStorage?.setItem === 'function') {
-      localStorage.setItem(key, value);
+    if (typeof window !== 'undefined' && typeof sessionStorage?.setItem === 'function') {
+      sessionStorage.setItem(key, value);
     }
   } catch {
     // Ignore storage unavailability
@@ -25,15 +25,15 @@ function safeSetStorage(key: string, value: string): void {
 
 function safeRemoveStorage(key: string): void {
   try {
-    if (typeof window !== 'undefined' && typeof localStorage?.removeItem === 'function') {
-      localStorage.removeItem(key);
+    if (typeof window !== 'undefined' && typeof sessionStorage?.removeItem === 'function') {
+      sessionStorage.removeItem(key);
     }
   } catch {
     // Ignore storage unavailability
   }
 }
 
-// ── Token storage (memory + localStorage)
+// ── Token storage (memory + sessionStorage)
 let accessToken: string | null = safeGetStorage('qcare_access_token');
 let refreshTokenValue: string | null = safeGetStorage('qcare_refresh_token');
 
@@ -55,8 +55,34 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+let refreshInFlight: Promise<void> | null = null;
+
+async function refreshSession(token: string) {
+  const response = await fetch(`${API_BASE}/auth/refresh`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: token }),
+  });
+  if (refreshTokenValue !== token) throw new Error('Staff session changed.');
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearTokens();
+      window.dispatchEvent(new CustomEvent('qcare:session-expired'));
+    }
+    throw new Error('Could not renew the staff session.');
+  }
+  const result = await response.json();
+  if (refreshTokenValue === token) setTokens(result.accessToken, result.refreshToken);
+}
+
+export async function endStaffSession() {
+  const refreshToken = refreshTokenValue;
+  try {
+    if (refreshToken) await authApi.logout(refreshToken);
+  } finally { clearTokens(); }
+}
+
 // ── Core fetch wrapper with auto-refresh
-async function apiFetch<T>(
+export async function apiFetch<T>(
   path: string,
   options: RequestInit = {},
   retry = true
@@ -72,26 +98,12 @@ async function apiFetch<T>(
 
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
 
-  // Auto-refresh on 401
-  if (res.status === 401 && retry && refreshTokenValue) {
-    try {
-      const refreshRes = await fetch(`${API_BASE}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: refreshTokenValue }),
-      });
-
-      if (refreshRes.ok) {
-        const { accessToken: newAt, refreshToken: newRt } = await refreshRes.json() as { accessToken: string; refreshToken: string };
-        setTokens(newAt, newRt);
-        return apiFetch<T>(path, options, false);
-      }
-    } catch {
-      // Refresh failed — force logout
+  if (res.status === 401 && retry && refreshTokenValue && !path.startsWith('/auth/')) {
+    if (headers.Authorization === `Bearer ${accessToken}`) {
+      refreshInFlight ??= refreshSession(refreshTokenValue).finally(() => { refreshInFlight = null; });
+      await refreshInFlight;
     }
-    clearTokens();
-    window.dispatchEvent(new CustomEvent('qcare:session-expired'));
-    throw new Error('Session expired. Please log in again.');
+    return apiFetch<T>(path, options, false);
   }
 
   if (!res.ok) {
@@ -137,7 +149,7 @@ export const hospitalApi = {
 export const patientApi = {
   list: (query?: string, page = 1) =>
     apiFetch<{ patients: ApiPatientSummary[]; total: number; pages: number }>(
-      `/patients?q=${query ?? ''}&page=${page}`
+      `/patients?q=${encodeURIComponent(query ?? '')}&page=${page}`
     ),
 
   get: (id: string) => apiFetch<{ patient: ApiPatient }>(`/patients/${id}`),
@@ -315,6 +327,7 @@ export interface ApiPatientSummary {
 }
 
 export interface ApiPatient extends ApiPatientSummary {
+  visitPass?: string;
   bloodGroup: string;
   address: string;
   allergies: string;
@@ -507,6 +520,7 @@ export interface BookAppointmentPayload {
 }
 
 export interface CreateLabReportPayload {
+  queueTokenId?: string;
   patientId: string;
   testId: string;
   testName: string;

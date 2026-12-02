@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useSyncExternalStore, useMemo } from 'react';
 import {
   Hospital,
   Department,
@@ -147,13 +147,20 @@ let state: HospitalStoreState = {
 // Hydrate auth session & persistent store from localStorage + per-tab sessionStorage on startup / refresh
 if (typeof window !== 'undefined') {
   try {
-    const savedSessionStr = localStorage.getItem(SESSION_KEY);
+    const legacySession = localStorage.getItem(SESSION_KEY);
+    const savedSessionStr = sessionStorage.getItem(SESSION_KEY) ?? legacySession;
+    if (legacySession && savedSessionStr) {
+      sessionStorage.setItem(SESSION_KEY, savedSessionStr);
+      localStorage.removeItem(SESSION_KEY);
+    }
     const savedStateStr = localStorage.getItem(STORAGE_KEY);
     const savedTabNavStr = sessionStorage.getItem(DOCTOR_UI_KEY);
 
     let hydratedUser: CurrentUser | null = null;
     let hydratedHosp = DEFAULT_HOSPITAL;
     let hydratedRole: UserRole = 'doctor';
+    let hydratedBay = state.activeBayDepartmentId;
+    let hydratedLanguage: Language | undefined;
     let hydratedPatientId: string | null = null;
     let hydratedDoctorView: DoctorPortalView | null = null;
     let hydratedSidebarExpanded: boolean | null = null;
@@ -163,6 +170,8 @@ if (typeof window !== 'undefined') {
       if (sess && sess.currentUser) {
         hydratedUser = sess.currentUser;
         hydratedHosp = sess.currentHospital || DEFAULT_HOSPITAL;
+        hydratedBay = sess.activeBayDepartmentId || sess.currentUser.assignedBayDepartmentId || hydratedBay;
+        hydratedLanguage = sess.activeLanguage;
         hydratedRole = sess.activeRole || 'doctor';
         hydratedPatientId = sess.selectedPatientId || null;
         if (isValidDoctorView(sess.doctorView)) {
@@ -174,7 +183,7 @@ if (typeof window !== 'undefined') {
       }
     }
 
-    if (savedTabNavStr) {
+    if (savedTabNavStr && hydratedRole === 'doctor') {
       try {
         const tabNav = JSON.parse(savedTabNavStr);
         if (isValidDoctorView(tabNav?.doctorView)) {
@@ -216,6 +225,8 @@ if (typeof window !== 'undefined') {
         updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : 0,
         currentUser: hydratedUser || null,
         currentHospital: effectiveHosp,
+        activeBayDepartmentId: hydratedBay,
+        activeLanguage: hydratedLanguage || state.activeLanguage,
         activeRole: hydratedUser ? hydratedRole : 'doctor',
         doctorView: resolvedDoctorView,
         doctorSidebarExpanded: resolvedSidebarExpanded,
@@ -232,6 +243,8 @@ if (typeof window !== 'undefined') {
         ...state,
         currentUser: hydratedUser,
         currentHospital: effectiveHosp,
+        activeBayDepartmentId: hydratedBay,
+        activeLanguage: hydratedLanguage || state.activeLanguage,
         activeRole: hydratedRole,
         doctorView: hydratedDoctorView || 'dashboard',
         doctorSidebarExpanded: hydratedSidebarExpanded ?? false,
@@ -261,22 +274,15 @@ function shouldAcceptIncomingSync(incoming: Partial<HospitalStoreState>, current
 function applySyncedState(incoming: Partial<HospitalStoreState>) {
   if (!shouldAcceptIncomingSync(incoming, state)) return;
 
-  const preserveLocalSession = state.currentUser !== null;
   state = {
     ...state,
-    ...incoming,
-    prescriptions: Array.isArray(incoming.prescriptions) ? incoming.prescriptions : state.prescriptions,
-    dispenseRecords: Array.isArray(incoming.dispenseRecords) ? incoming.dispenseRecords : state.dispenseRecords,
-    ...(preserveLocalSession
-      ? {
-          currentUser: state.currentUser,
-          activeRole: state.activeRole,
-          doctorView: state.doctorView,
-          doctorSidebarExpanded: state.doctorSidebarExpanded,
-          activeBayDepartmentId: state.activeBayDepartmentId,
-          selectedPatientId: state.selectedPatientId
-        }
-      : {}),
+    patients: incoming.patients ?? state.patients,
+    queueTokens: incoming.queueTokens ?? state.queueTokens,
+    clinicalReports: incoming.clinicalReports ?? state.clinicalReports,
+    prescriptions: incoming.prescriptions ?? state.prescriptions,
+    dispenseRecords: incoming.dispenseRecords ?? state.dispenseRecords,
+    stateVersion: incoming.stateVersion ?? state.stateVersion,
+    updatedAtMs: incoming.updatedAtMs ?? state.updatedAtMs,
     callingAlert: incoming.callingAlert !== undefined ? incoming.callingAlert : state.callingAlert
   };
   listeners.forEach(listener => listener());
@@ -315,6 +321,8 @@ if (typeof window !== 'undefined') {
 
 let _emitThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
+let clinicalDataDirty = false;
+
 function flushSyncPersistence() {
   const syncPayload = {
     patients: state.patients,
@@ -322,45 +330,41 @@ function flushSyncPersistence() {
     clinicalReports: state.clinicalReports,
     prescriptions: state.prescriptions,
     dispenseRecords: state.dispenseRecords,
-    counters: state.counters,
     stateVersion: state.stateVersion,
     updatedAtMs: state.updatedAtMs,
-    currentHospital: state.currentHospital,
-    doctorView: state.doctorView,
-    doctorSidebarExpanded: state.doctorSidebarExpanded,
-    activeLanguage: state.activeLanguage,
-    selectedPatientId: state.selectedPatientId,
-    activeBayDepartmentId: state.activeBayDepartmentId,
     callingAlert: state.callingAlert
   };
 
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(syncPayload));
+      if (clinicalDataDirty) localStorage.setItem(STORAGE_KEY, JSON.stringify(syncPayload));
       if (state.currentUser) {
-        localStorage.setItem(SESSION_KEY, JSON.stringify({
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
           currentUser: state.currentUser,
           currentHospital: state.currentHospital,
+          activeBayDepartmentId: state.activeBayDepartmentId,
+          activeLanguage: state.activeLanguage,
           activeRole: state.activeRole,
           doctorView: state.doctorView,
           doctorSidebarExpanded: state.doctorSidebarExpanded,
           selectedPatientId: state.selectedPatientId
         }));
       } else {
-        localStorage.removeItem(SESSION_KEY);
+        sessionStorage.removeItem(SESSION_KEY);
       }
     } catch {
       // Ignore storage quota errors
     }
   }
 
-  if (broadcastChannel) {
+  if (clinicalDataDirty && broadcastChannel) {
     try {
       broadcastChannel.postMessage({ type: 'SYNC_STATE', payload: syncPayload });
     } catch {
       // Ignore broadcast errors
     }
   }
+  clinicalDataDirty = false;
 }
 
 function emitChange(immediate: boolean = false) {
@@ -387,11 +391,12 @@ function emitChange(immediate: boolean = false) {
 function updateState(updater: (prev: HospitalStoreState) => HospitalStoreState, immediate: boolean = false) {
   const next = updater(state);
   if (next === state) return;
-  state = {
-    ...next,
-    stateVersion: (state.stateVersion || 0) + 1,
-    updatedAtMs: Date.now()
-  };
+  const changed = next.patients !== state.patients || next.queueTokens !== state.queueTokens ||
+    next.prescriptions !== state.prescriptions || next.clinicalReports !== state.clinicalReports ||
+    next.dispenseRecords !== state.dispenseRecords || next.callingAlert !== state.callingAlert;
+  clinicalDataDirty ||= changed;
+  state = changed ? { ...next, stateVersion: state.stateVersion + 1, updatedAtMs: Date.now() } : next;
+  immediate ||= changed;
   emitChange(immediate);
 }
 
@@ -473,13 +478,13 @@ export function resolveSelectedPatient(
     : patients;
 
   if (selectedPatientId) {
-    const exact = scoped.find(p => p.id === selectedPatientId) || patients.find(p => p.id === selectedPatientId);
+    const exact = scoped.find(p => p.id === selectedPatientId);
     if (exact) return exact;
     if (activeRole === 'patient') return null;
   }
 
   if (activeRole === 'patient') return null;
-  return scoped[0] || patients[0] || null;
+  return scoped[0] || null;
 }
 
 /**
@@ -639,7 +644,7 @@ export function setRoleAction(role: UserRole) {
         gender: prev.currentHospital.doctorGender || 'Female'
       };
     } else if (role === 'patient') {
-      const activePat = prev.patients.find(p => p.id === prev.selectedPatientId) || prev.patients[0];
+      const activePat = resolveSelectedPatient(prev.patients, prev.selectedPatientId, 'doctor', prev.currentHospital);
       currentUser = activePat ? {
         id: activePat.id,
         role: 'patient',
@@ -672,6 +677,7 @@ export function setRoleAction(role: UserRole) {
     return {
       ...prev,
       activeRole: role,
+      ...(role === 'patient' ? { selectedPatientId: currentUser?.id ?? null } : {}),
       ...(role === 'doctor' ? { doctorView: 'dashboard' as DoctorPortalView } : {}),
       currentUser,
       navigationHistory: nextHistory
@@ -735,14 +741,16 @@ export function dismissToastAction() {
 /**
  * Register a new walk-in patient
  */
-export function registerPatientAction(data: {
+interface RegistrationInput {
   name: string;
   age: number | string;
   gender: 'Male' | 'Female' | 'Other';
   contact: string;
   chiefComplaint?: string;
   priority?: 'standard' | 'emergency';
-}): Patient {
+}
+
+function buildPatient(data: RegistrationInput, snapshot: HospitalStoreState): Patient {
   const nameVal = validatePatientName(data.name);
   if (!nameVal.isValid) throw new Error(nameVal.error || 'Invalid patient name');
 
@@ -753,20 +761,20 @@ export function registerPatientAction(data: {
   if (!phoneVal.isValid) throw new Error(phoneVal.error || 'Invalid mobile number');
   const cleanPhone = phoneVal.value;
 
-  const serial = generateUniquePatientSerial(state.patients);
-  const opdTokenNumber = generateUniqueOpdToken(state.patients);
+  const serial = generateUniquePatientSerial(snapshot.patients);
+  const opdTokenNumber = generateUniqueOpdToken(snapshot.patients);
   const now = new Date();
   const nowMs = now.getTime();
   const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   const isSenior = ageVal.value >= 60;
   const calculatedPriority = data.priority === 'emergency' ? 'emergency' : (isSenior ? 'senior' : 'standard');
-  const activeDoctor = state.currentUser?.role === 'doctor' ? state.currentUser : null;
+  const activeDoctor = snapshot.currentUser?.role === 'doctor' ? snapshot.currentUser : null;
 
   const newPatient: Patient = {
     id: `pat-${nowMs}-${nextAtomicSeq()}-${serial}`,
-    hospitalId: state.currentHospital.id,
-    hospitalCode: state.currentHospital.code,
+    hospitalId: snapshot.currentHospital.id,
+    hospitalCode: snapshot.currentHospital.code,
     uhid: `QC-2026-${serial}`,
     qrSessionId: `QC-${serial}`,
     name: nameVal.value,
@@ -776,8 +784,8 @@ export function registerPatientAction(data: {
     priority: calculatedPriority,
     doctorPriority: data.priority === 'emergency' ? 'urgent' : 'normal',
     prescribedDoctorId: activeDoctor?.id || 'doc-on-duty',
-    prescribedDoctorName: activeDoctor?.name || state.currentHospital.doctorName || 'Attending Physician',
-    prescribedDoctorRoom: activeDoctor?.identifier || state.currentHospital.doctorRoom || 'Room 101',
+    prescribedDoctorName: activeDoctor?.name || snapshot.currentHospital.doctorName || 'Attending Physician',
+    prescribedDoctorRoom: activeDoctor?.identifier || snapshot.currentHospital.doctorRoom || 'Room 101',
     chiefComplaint: sanitizeString(data.chiefComplaint || 'Walk-in consultation'),
     symptoms: sanitizeString(data.chiefComplaint || 'Walk-in consultation'),
     prescribedTests: [],
@@ -792,6 +800,11 @@ export function registerPatientAction(data: {
     doctorReviewStatus: 'awaiting_prescription'
   };
 
+  return newPatient;
+}
+
+export function registerPatientAction(data: RegistrationInput): Patient {
+  const newPatient = buildPatient(data, state);
   updateState(prev => ({
     ...prev,
     patients: [newPatient, ...prev.patients],
@@ -800,6 +813,38 @@ export function registerPatientAction(data: {
   }), true);
 
   return newPatient;
+}
+
+export function importVisitsAction(input: unknown) {
+  if (!Array.isArray(input) || !input.length || input.length > 500) {
+    throw new Error('Choose a JSON array containing 1–500 visits.');
+  }
+  let next = state;
+  let imported = 0;
+  for (const [index, row] of input.entries()) {
+    try {
+      if (!row || typeof row.visitId !== 'string' || !row.visitId.trim() ||
+          typeof row.name !== 'string' || !Number.isInteger(row.age) ||
+          !['Female', 'Male', 'Other'].includes(row.gender) || typeof row.contact !== 'string' ||
+          (row.chiefComplaint !== undefined && typeof row.chiefComplaint !== 'string')) {
+        throw new Error('Check visitId, name, age, gender, contact and chiefComplaint.');
+      }
+      const testIds = row.testIds ?? [];
+      if (!Array.isArray(testIds) || testIds.some(id => !next.tests.some(test => test.id === id))) {
+        throw new Error('Unknown diagnostic test ID.');
+      }
+      const visitId = row.visitId.trim();
+      if (next.patients.some(p => belongsToHospital(p, next.currentHospital) && p.importVisitId === visitId)) continue;
+      const patient = { ...buildPatient(row, next), importVisitId: visitId };
+      next = { ...next, patients: [patient, ...next.patients] };
+      if (testIds.length) next = reconcilePatientVisitInternal(next, patient.id, { testIds }).nextState;
+      imported++;
+    } catch (error) {
+      throw new Error(`Visit ${index + 1}: ${error instanceof Error ? error.message : 'Invalid row'}`);
+    }
+  }
+  updateState(() => next, true);
+  return { imported, skipped: input.length - imported };
 }
 
 function reconcilePatientVisitInternal(
@@ -1170,8 +1215,8 @@ export function completeTestAndUploadReportAction(
   const counter = state.counters.find(c => c.id === token.counterId);
 
   // Compute metrics with flags
-  const metrics: ClinicalMetric[] = (test?.metricTemplates || []).map(tmpl => {
-    const rawVal = metricValues[tmpl.label] || tmpl.defaultValue || '0';
+  const metrics: ClinicalMetric[] = (test?.metricTemplates || []).filter(tmpl => metricValues[tmpl.label]?.trim()).map(tmpl => {
+    const rawVal = metricValues[tmpl.label].trim();
     const flag = evaluateMetricFlag(rawVal, tmpl.normalRange);
     return {
       label: tmpl.label,
@@ -1428,20 +1473,14 @@ export function markTestAlreadyDoneAction(
       patientId: patient.id,
       patientUhid: patient.uhid,
       patientName: patient.name,
-      technicianName: 'Verified Earlier / External',
+      technicianName: 'Reported external test',
       counterId: 'external',
       roomNo: dept?.location.room || 'Room 12',
       timestamp: timeStr,
       createdAtMs: nowMs,
       status: 'uploaded',
-      summary: `${test?.name || 'Test'} verified as completed earlier. Prior clinical findings acknowledged.`,
-      metrics: (test?.metricTemplates || []).map(tmpl => ({
-        label: tmpl.label,
-        value: tmpl.defaultValue || 'Normal',
-        unit: tmpl.unit,
-        normalRange: tmpl.normalRange,
-        flag: 'normal' as const
-      })),
+      summary: `${test?.name || 'Test'} reported as completed elsewhere. Results were not supplied.`,
+      metrics: [],
       technicianNotes: sanitizeString(notes),
       isCritical: false
     };
@@ -2153,6 +2192,7 @@ export function searchPreRegisteredPatientsAction(query: string): Patient[] {
   const digitsOnly = q.replace(/\D/g, '');
 
   return state.patients.filter(p => {
+    if (!belongsToHospital(p, state.currentHospital)) return false;
     const nameMatch = p.name.toLowerCase().includes(q);
     const uhidMatch = p.uhid.toLowerCase().includes(q);
     const tokenMatch = p.opdTokenNumber?.toLowerCase().includes(q);
@@ -2166,7 +2206,7 @@ export function searchPreRegisteredPatientsAction(query: string): Patient[] {
  * Directly authenticate and open a pre-registered patient's pass
  */
 export function selectAndLoginPatientAction(patientId: string): boolean {
-  const pat = state.patients.find(p => p.id === patientId);
+  const pat = state.patients.find(p => p.id === patientId && belongsToHospital(p, state.currentHospital));
   if (!pat) return false;
 
   const nextHistory = pushNavigationHistory(state.currentUser?.role === 'doctor' ? 'Doctor Workstation' : 'Diagnostic Workstation');
@@ -2228,6 +2268,7 @@ export function signOutAction() {
   if (typeof window !== 'undefined') {
     try {
       localStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(DOCTOR_UI_KEY);
       sessionStorage.removeItem('qcare_doctor_report_patient');
       sessionStorage.removeItem('qcare_doctor_queue_filter');
@@ -2293,7 +2334,7 @@ export function loginAsPatientWithSessionAction(sessionIdOrUhid: string, payload
   if (!clean) return false;
 
   let patient = state.patients.find(
-    p => p.qrSessionId.toUpperCase() === clean || p.uhid.toUpperCase() === clean
+    p => belongsToHospital(p, state.currentHospital) && (p.qrSessionId.toUpperCase() === clean || p.uhid.toUpperCase() === clean)
   );
 
   if (!patient) {
@@ -2330,12 +2371,8 @@ export function loginAsPatientWithSessionAction(sessionIdOrUhid: string, payload
           opdTokenNumber: typeof decoded.token === 'string' ? decoded.token : `OPD-${clean}`,
           doctorReviewStatus: (decoded.docStatus as Patient['doctorReviewStatus']) || 'awaiting_lab_reports'
         };
-        updateState(prev => ({
-          ...prev,
-          patients: prev.patients.some(p => p.uhid.toUpperCase() === restoredPat.uhid.toUpperCase())
-            ? prev.patients
-            : [restoredPat, ...prev.patients]
-        }), true);
+        if (state.patients.some(p => p.id === restoredPat.id || p.uhid.toUpperCase() === restoredPat.uhid.toUpperCase())) return false;
+        updateState(prev => ({ ...prev, patients: [restoredPat, ...prev.patients] }), true);
         patient = restoredPat;
       }
     } else if (clean === 'QC-9411' || clean === 'QC-2026-9411') {
@@ -2538,20 +2575,17 @@ export function getMemoizedRoutingPlan(
   return plan;
 }
 
-export function useHospitalStore() {
-  const [snapshot, setSnapshot] = useState(state);
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
-  useEffect(() => {
-    const handleStoreChange = () => setSnapshot({ ...state });
-    listeners.add(handleStoreChange);
-    return () => {
-      listeners.delete(handleStoreChange);
-    };
-  }, []);
+export function useHospitalStore() {
+  const snapshot = useSyncExternalStore(subscribe, getHospitalState, getHospitalState);
 
   const selectedPatient = resolveSelectedPatient(
     snapshot.patients,
-    snapshot.selectedPatientId,
+    snapshot.activeRole === 'patient' ? snapshot.currentUser?.id ?? null : snapshot.selectedPatientId,
     snapshot.activeRole,
     snapshot.currentHospital
   );

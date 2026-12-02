@@ -32,7 +32,7 @@ router.get('/:code/doctors', async (req, res: Response): Promise<void> => {
 router.get('/:code/analytics', requireAuth, requireRole('admin', 'doctor'), async (req: AuthRequest, res: Response): Promise<void> => {
   const code = String(req.params['code'] ?? '').toUpperCase();
   const hospital = await prisma.hospital.findUnique({ where: { code } });
-  if (!hospital) { res.status(404).json({ error: 'Hospital not found' }); return; }
+  if (!hospital || hospital.id !== req.hospitalId) { res.status(404).json({ error: 'Hospital not found' }); return; }
 
   const today = new Date(); today.setHours(0, 0, 0, 0);
 

@@ -14,6 +14,7 @@ const metricSchema = z.object({
 });
 
 const createReportSchema = z.object({
+  queueTokenId: z.string().min(1).optional(),
   patientId: z.string().min(1),
   testId: z.string().min(1),
   testName: z.string().min(1),
@@ -38,39 +39,54 @@ router.post('/reports', requireAuth, requireRole('lab_tech', 'doctor'), async (r
 
   const tech = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true } });
 
-  const report = await prisma.labReport.create({
-    data: {
-      patientId,
-      technicianId: req.userId,
-      hospitalId: req.hospitalId!,
-      testId,
-      testName,
-      technicalName: technicalName ?? '',
-      departmentId,
-      counterId: counterId ?? '',
-      roomNo: roomNo ?? '',
-      technicianName: tech?.name ?? '',
-      summary: summary ?? '',
-      isCritical: isCritical ?? false,
-      status: 'uploaded',
-      metrics: {
-        create: metrics.map((m) => ({
-          label: m.label, value: m.value, unit: m.unit,
-          normalRange: m.normalRange, flag: m.flag ?? 'normal',
-        })),
+  const { queueTokenId } = result.data;
+  const report = await prisma.$transaction(async tx => {
+    if (queueTokenId) {
+      const existing = await tx.labReport.findFirst({ where: { queueTokenId, patientId, testId, departmentId, hospitalId: req.hospitalId } });
+      if (existing) return tx.labReport.findUniqueOrThrow({ where: { id: existing.id }, include: { metrics: true } });
+      const updated = await tx.queueToken.updateMany({
+        where: { id: queueTokenId, patientId, testId, departmentId, hospitalId: req.hospitalId, status: { in: ['called', 'in_progress'] } },
+        data: { status: 'completed', completedAt: new Date() }
+      });
+      if (!updated.count) throw Object.assign(new Error('Call the matching token before submitting a report.'), { statusCode: 409 });
+    }
+    const report = await tx.labReport.create({
+      data: {
+        patientId,
+        queueTokenId,
+        technicianId: req.userId,
+        hospitalId: req.hospitalId!,
+        testId,
+        testName,
+        technicalName: technicalName ?? '',
+        departmentId,
+        counterId: counterId ?? '',
+        roomNo: roomNo ?? '',
+        technicianName: tech?.name ?? '',
+        summary: summary ?? '',
+        isCritical: isCritical ?? false,
+        status: 'uploaded',
+        metrics: {
+          create: metrics.map((m) => ({
+            label: m.label, value: m.value, unit: m.unit,
+            normalRange: m.normalRange, flag: m.flag ?? 'normal',
+          })),
+        },
       },
-    },
-    include: { metrics: true },
-  });
+      include: { metrics: true },
+    });
 
-  await prisma.medicalHistoryEntry.create({
-    data: {
-      patientId,
-      type: 'lab_report',
-      title: `Lab report: ${testName}`,
-      summary: `${testName} uploaded by ${tech?.name ?? 'Lab tech'}.${isCritical ? ' ⚠ CRITICAL.' : ''}`,
-      linkedReportId: report.id,
-    },
+    await tx.medicalHistoryEntry.create({
+      data: {
+        patientId,
+        type: 'lab_report',
+        title: `Lab report: ${testName}`,
+        summary: `${testName} uploaded by ${tech?.name ?? 'Lab tech'}.${isCritical ? ' ⚠ CRITICAL.' : ''}`,
+        linkedReportId: report.id,
+      },
+    });
+
+    return report;
   });
 
   res.status(201).json({ report });
@@ -108,7 +124,7 @@ router.patch('/reports/:id/verify', requireAuth, requireRole('doctor'), async (r
   const id = String(req.params['id'] ?? '');
   const { doctorNotes, doctorSignature } = req.body as { doctorNotes?: string; doctorSignature?: string };
   const report = await prisma.labReport.update({
-    where: { id },
+    where: { id, hospitalId: req.hospitalId },
     data: { status: 'verified_by_doctor', doctorNotes: doctorNotes ?? '', doctorSignature: doctorSignature ?? '' },
     include: { metrics: true },
   });
@@ -132,7 +148,7 @@ router.patch('/queue/:tokenId/status', requireAuth, requireRole('lab_tech'), asy
   if (!status) { res.status(400).json({ error: 'Status required' }); return; }
 
   const token = await prisma.queueToken.update({
-    where: { id: tokenId },
+    where: { id: tokenId, hospitalId: req.hospitalId },
     data: {
       status,
       ...(status === 'called' ? { calledAt: new Date() } : {}),

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
@@ -22,7 +23,7 @@ export function signAccessToken(userId: string, role: string, hospitalId: string
 
 export function signRefreshToken(userId: string): string {
   return jwt.sign(
-    { sub: userId },
+    { sub: userId, jti: randomUUID() },
     env.JWT_REFRESH_SECRET,
     { expiresIn: env.JWT_REFRESH_EXPIRES_IN } as jwt.SignOptions
   );
@@ -30,6 +31,17 @@ export function signRefreshToken(userId: string): string {
 
 export function verifyRefreshToken(token: string): { sub: string } {
   return jwt.verify(token, env.JWT_REFRESH_SECRET) as { sub: string };
+}
+
+export function issueVisitPass(patientId: string): string {
+  return jwt.sign({ sub: patientId, aud: 'patient-visit' }, env.JWT_ACCESS_SECRET, { expiresIn: '7d' });
+}
+
+export function readVisitPass(pass: string): string | null {
+  try {
+    const payload = jwt.verify(pass, env.JWT_ACCESS_SECRET, { audience: 'patient-visit' });
+    return typeof payload === 'object' && typeof payload.sub === 'string' ? payload.sub : null;
+  } catch { return null; }
 }
 
 /** Generate a short unique UHID like QC-2026-XXXX */
@@ -41,8 +53,7 @@ export function generateUHID(): string {
 
 /** Generate short QR session ID like QC-XXXX */
 export function generateQRSessionId(): string {
-  const rand = Math.floor(1000 + Math.random() * 90000);
-  return `QC-${rand}`;
+  return `pass-${randomUUID()}`;
 }
 
 /** Generate prescription ID like RX-XXXXXXXX */

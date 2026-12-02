@@ -8,23 +8,18 @@ import {
   Languages, 
   ArrowLeft,
   Compass,
-  Info,
-  ShieldCheck,
-  Navigation,
   Pill,
   Activity,
   QrCode,
   Droplet,
   User,
-  Clock,
-  Sparkles
+  Clock
 } from 'lucide-react';
-import { useHospitalStore } from '../../store/useHospitalStore';
+import { PortalNavigation } from '../common/PortalNavigation';
+import { belongsToHospital, useHospitalStore } from '../../store/useHospitalStore';
 import { ClinicalBoardingPass } from './ClinicalBoardingPass';
 import { HospitalFloorRadar } from '../map/HospitalFloorRadar';
 import { ClinicalReportSheet } from './ClinicalReportSheet';
-import { QBieCompanion } from './QBieCompanion';
-import { WhyQCareModal } from '../common/WhyQCareModal';
 import { PrintableSlip } from '../common/PrintableSlip';
 import { PatientPrescriptionView } from './PatientPrescriptionView';
 import { PatientHealthCardModal } from './PatientHealthCardModal';
@@ -39,21 +34,18 @@ export const PatientView: React.FC = () => {
     currentRoutingPlan,
     clinicalReports,
     prescriptions,
-    queueTokens,
+    queueTokens: allTokens,
     departments,
     counters,
     tests,
     language,
     setLanguage,
     callingAlert,
-    dismissCallingAlert,
-    canGoBack,
-    navigateBack
+    dismissCallingAlert
   } = useHospitalStore();
 
   const [activeTab, setActiveTab] = useState<'journey' | 'prescriptions' | 'reports' | 'map' | 'history'>('journey');
   const [showRadarModal, setShowRadarModal] = useState<boolean>(false);
-  const [showWhyModal, setShowWhyModal] = useState<boolean>(false);
   const [isReceiptOpen, setIsReceiptOpen] = useState(false);
   const [showHealthCard, setShowHealthCard] = useState(false);
   const [selectedManualTestId, setSelectedManualTestId] = useState<string | null>(null);
@@ -80,12 +72,14 @@ export const PatientView: React.FC = () => {
     );
   }
 
+  const queueTokens = allTokens.filter(t => belongsToHospital(t, currentHospital));
+
   // Reports belonging to this patient
-  const patientReports = clinicalReports.filter(r => r.patientId === selectedPatient.id);
+  const patientReports = clinicalReports.filter(r => belongsToHospital(r, currentHospital) && r.patientId === selectedPatient.id);
 
   // Prescriptions belonging to this patient
   const patientPrescriptions = prescriptions.filter(
-    rx => rx.patientId === selectedPatient.id || rx.patientUhid.toUpperCase() === selectedPatient.uhid.toUpperCase()
+    rx => belongsToHospital(rx, currentHospital) && (rx.patientId === selectedPatient.id || rx.patientUhid.toUpperCase() === selectedPatient.uhid.toUpperCase())
   );
 
   // Patient tokens
@@ -121,7 +115,16 @@ export const PatientView: React.FC = () => {
     : 0;
 
   return (
-    <div className="space-y-6 pb-16 font-sans">
+    <PortalNavigation title={language === 'hi' ? 'रोगी पोर्टल' : 'Patient portal'} context={selectedPatient.name}
+      active={activeTab} onSelect={id => setActiveTab(id as typeof activeTab)}
+      items={[
+        { id: 'journey', label: language === 'hi' ? 'कतार एवं यात्रा' : 'Queue & journey', icon: <Footprints size={17} />, detail: selectedPatient.opdTokenNumber },
+        { id: 'prescriptions', label: language === 'hi' ? 'दवाइयाँ' : 'Prescriptions', icon: <Pill size={17} />, count: patientPrescriptions.length },
+        { id: 'reports', label: language === 'hi' ? 'लैब रिपोर्ट्स' : 'Lab reports', icon: <FileText size={17} />, count: patientReports.length },
+        { id: 'map', label: language === 'hi' ? 'अस्पताल नक्शा' : 'Floor map', icon: <Compass size={17} /> },
+        { id: 'history', label: language === 'hi' ? 'इतिहास व वाइटल्स' : 'Vitals & history', icon: <Activity size={17} /> }
+      ]}>
+    <div className="space-y-4 pb-12 font-sans">
       {/* Live Calling Alert Banner */}
       {callingAlert &&
         (callingAlert.patientId
@@ -153,7 +156,7 @@ export const PatientView: React.FC = () => {
       )}
 
       {/* Top Patient Identity & Digital Health Pass Bar */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-lg border border-slate-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center font-bold text-base shrink-0 shadow-2xs">
             <User className="w-5 h-5 text-teal-700" />
@@ -163,10 +166,10 @@ export const PatientView: React.FC = () => {
               <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate text-balance leading-tight">
                 {selectedPatient.name}
               </h2>
-              <span className="text-xs font-bold tabular-nums text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
+              <span className="text-xs font-medium tabular-nums text-slate-600">
                 {selectedPatient.uhid}
               </span>
-              <span className="text-[11px] font-bold tabular-nums text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+              <span className="text-xs tabular-nums text-slate-500">
                 {selectedPatient.age}Y • {selectedPatient.gender}
               </span>
               {Boolean((selectedPatient as typeof selectedPatient & { bloodGroup?: string }).bloodGroup) && (
@@ -211,115 +214,16 @@ export const PatientView: React.FC = () => {
             <span>{language === 'en' ? 'हिंदी' : 'English'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowWhyModal(true)}
-            className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-teal-700" />
-            <span>Why QCare</span>
-          </button>
+
         </div>
       </div>
       
-      {/* 5 Executive Tabs for Complete Hospital Journey */}
-      <div className="flex items-center gap-2 border-b border-slate-200/80 pb-2 overflow-x-auto">
-        {canGoBack && (
-          <button
-            type="button"
-            onClick={navigateBack}
-            className="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-[background-color,transform] duration-150 active:scale-95 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4 text-slate-500" />
-            <span>{language === 'hi' ? 'वापस' : 'Back'}</span>
-          </button>
-        )}
-
-        <button
-          onClick={() => setActiveTab('journey')}
-          className={`min-h-[40px] py-2 px-3.5 sm:px-4 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer whitespace-nowrap ${
-            activeTab === 'journey'
-              ? 'bg-teal-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200'
-          }`}
-        >
-          <Footprints className="w-4 h-4 shrink-0" />
-          <span>{language === 'hi' ? 'कतार एवं यात्रा' : 'Queue & Journey'}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('prescriptions')}
-          className={`min-h-[40px] py-2 px-3.5 sm:px-4 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer whitespace-nowrap ${
-            activeTab === 'prescriptions'
-              ? 'bg-teal-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200'
-          }`}
-        >
-          <Pill className="w-4 h-4 shrink-0" />
-          <span>{language === 'hi' ? 'प्रिस्क्रिप्शन व दवा' : 'Prescriptions & Rx'}</span>
-          {patientPrescriptions.length > 0 && (
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${
-              activeTab === 'prescriptions' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-            }`}>
-              {patientPrescriptions[0].status === 'fully_dispensed'
-                ? 'Dispensed'
-                : patientPrescriptions[0].status === 'partially_dispensed'
-                ? 'Partial'
-                : patientPrescriptions.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('reports')}
-          className={`min-h-[40px] py-2 px-3.5 sm:px-4 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer whitespace-nowrap ${
-            activeTab === 'reports'
-              ? 'bg-teal-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200'
-          }`}
-        >
-          <FileText className="w-4 h-4 shrink-0" />
-          <span>{language === 'hi' ? 'लैब रिपोर्ट्स' : 'Diagnostic Reports'}</span>
-          {patientReports.length > 0 && (
-            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums ${
-              activeTab === 'reports' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
-            }`}>
-              {patientReports.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('map')}
-          className={`min-h-[40px] py-2 px-3.5 sm:px-4 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer whitespace-nowrap ${
-            activeTab === 'map'
-              ? 'bg-teal-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200'
-          }`}
-        >
-          <Compass className="w-4 h-4 shrink-0" />
-          <span>{language === 'hi' ? 'अस्पताल नक्शा' : 'Indoor Floor Map'}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('history')}
-          className={`min-h-[40px] py-2 px-3.5 sm:px-4 rounded-2xl text-xs font-extrabold flex items-center gap-2 transition-[background-color,border-color,color] duration-150 cursor-pointer whitespace-nowrap ${
-            activeTab === 'history'
-              ? 'bg-teal-700 text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:text-slate-900 border border-slate-200'
-          }`}
-        >
-          <Activity className="w-4 h-4 shrink-0" />
-          <span>{language === 'hi' ? 'इतिहास व वाइटल्स' : 'Vitals & History'}</span>
-        </button>
-      </div>
-
       {/* TAB 1: Live Journey & Boarding Pass + Inline Floor Map Outside! */}
       {activeTab === 'journey' && (
         <div className="space-y-8">
           {/* Live "Where To Go" Navigation Panel — refreshes every 2 mins, reshuffles on test completion */}
           {selectedPatient.prescribedTests.length > 0 && (
-            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <div className="bg-white rounded-lg border border-slate-200 p-4 sm:p-5">
               <PrescribedTestsNavigationPanel
                 patient={selectedPatient}
                 tests={tests}
@@ -423,7 +327,7 @@ export const PatientView: React.FC = () => {
               <span>Back to Journey</span>
             </button>
             <span className="text-xs text-slate-500 font-medium">
-              Live updates every 30s • Floor Navigation
+              Floor navigation
             </span>
           </div>
           <HospitalFloorRadar />
@@ -439,18 +343,6 @@ export const PatientView: React.FC = () => {
           onViewPrescriptions={() => setActiveTab('prescriptions')}
         />
       )}
-
-      {/* Interactive Q-Bie AI Companion Mascot */}
-      <QBieCompanion
-        patient={selectedPatient}
-        routingPlan={currentRoutingPlan}
-        upNextStep={upNextStep}
-        calledToken={calledToken}
-        inProgressToken={inProgressToken}
-        allCompleted={allCompleted}
-        reports={patientReports}
-        language={language}
-      />
 
       {/* Digital Health Pass Modal */}
       {showHealthCard && (
@@ -470,12 +362,6 @@ export const PatientView: React.FC = () => {
           onClose={() => setIsReceiptOpen(false)}
         />
       )}
-
-      {/* Why Q-Care Comparison Modal */}
-      <WhyQCareModal
-        isOpen={showWhyModal}
-        onClose={() => setShowWhyModal(false)}
-      />
 
       {/* Radar Map Fullscreen Modal */}
       {showRadarModal && (
@@ -502,5 +388,6 @@ export const PatientView: React.FC = () => {
         </div>
       )}
     </div>
+    </PortalNavigation>
   );
 };

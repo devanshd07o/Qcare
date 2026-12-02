@@ -1,3 +1,4 @@
+import 'express-async-errors';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -7,6 +8,7 @@ import { env } from './config/env';
 import { errorHandler, notFound } from './middleware/errorHandler';
 
 import authRoutes from './routes/auth.routes';
+import visitRoutes from './routes/visit.routes';
 import patientRoutes from './routes/patient.routes';
 import prescriptionRoutes from './routes/prescription.routes';
 import pharmacyRoutes from './routes/pharmacy.routes';
@@ -15,7 +17,7 @@ import labRoutes from './routes/lab.routes';
 import queueRoutes from './routes/queue.routes';
 import hospitalRoutes from './routes/hospital.routes';
 
-const app = express();
+export const app = express();
 
 // ── Security headers
 app.use(helmet());
@@ -60,6 +62,7 @@ app.get('/health', (_req, res) => {
 
 // ── API Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/visits', visitRoutes);
 app.use('/api/patients', patientRoutes);
 app.use('/api/prescriptions', prescriptionRoutes);
 app.use('/api/pharmacy', pharmacyRoutes);
@@ -73,7 +76,7 @@ app.use(notFound);
 app.use(errorHandler);
 
 // ── Start server
-app.listen(env.PORT, () => {
+if (require.main === module) app.listen(env.PORT, () => {
   console.log(`[QCare API] Server running on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   console.log(`[QCare API] Frontend CORS: ${env.FRONTEND_URL}`);
 });

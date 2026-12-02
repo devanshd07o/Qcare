@@ -10,7 +10,7 @@
         "test:watch": "vitest",
         "preview": "vite preview",
         "dev:backend": "cd backend && npx tsx src/index.ts",
-        "dev:full": "npx concurrently \"npm run dev\" \"npm run dev:backend\""
+        "dev:full": "concurrently \"vite --mode hospital\" \"npm run dev:backend\""
     },
     "dependencies": {
         "clsx": "^2.1.1",

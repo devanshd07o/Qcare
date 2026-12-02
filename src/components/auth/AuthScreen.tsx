@@ -918,6 +918,8 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
         {/* Top Right: Translation Dropdown & Help Modal Trigger */}
         <div className="flex items-center gap-3 sm:gap-4">
           
+          {(import.meta.env.DEV || import.meta.env.VITE_API_URL) &&
+            <a href="/visits" className="text-sm font-medium text-teal-800 underline">Hospital visits</a>}
           {/* Translation Dropdown Trigger */}
           <div className="relative" ref={langMenuRef}>
             <button

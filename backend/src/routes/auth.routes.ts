@@ -9,7 +9,7 @@ import {
   verifyRefreshToken,
   addDays,
 } from '../utils/auth';
-import { requireAuth, AuthRequest } from '../middleware/auth';
+import { requireAuth, requireRole, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
@@ -30,7 +30,7 @@ const registerSchema = z.object({
 });
 
 // POST /api/auth/register
-router.post('/register', async (req: Request, res: Response): Promise<void> => {
+router.post('/register', requireAuth, requireRole('admin'), async (req: AuthRequest, res: Response): Promise<void> => {
   const result = registerSchema.safeParse(req.body);
   if (!result.success) {
     res.status(400).json({ error: 'Validation failed', details: result.error.flatten() });
@@ -40,7 +40,7 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
   const { hospitalCode, role, name, email, password, identifier, speciality, gender } = result.data;
 
   const hospital = await prisma.hospital.findUnique({ where: { code: hospitalCode.toUpperCase() } });
-  if (!hospital) {
+  if (!hospital || hospital.id !== req.hospitalId) {
     res.status(404).json({ error: `Hospital with code "${hospitalCode}" not found` });
     return;
   }
@@ -157,11 +157,12 @@ router.post('/refresh', async (req: Request, res: Response): Promise<void> => {
   }
 
   // Rotate refresh token
-  await prisma.refreshToken.delete({ where: { token: refreshToken } });
   const newRefreshToken = signRefreshToken(user.id);
-  await prisma.refreshToken.create({
-    data: { userId: user.id, token: newRefreshToken, expiresAt: addDays(new Date(), 7) },
+  const rotated = await prisma.refreshToken.updateMany({
+    where: { token: refreshToken, userId: user.id },
+    data: { token: newRefreshToken, expiresAt: addDays(new Date(), 7) }
   });
+  if (!rotated.count) { res.status(401).json({ error: 'Refresh token already used' }); return; }
 
   const accessToken = signAccessToken(user.id, user.role, user.hospitalId);
   res.json({ accessToken, refreshToken: newRefreshToken });
@@ -171,7 +172,7 @@ router.post('/refresh', async (req: Request, res: Response): Promise<void> => {
 router.post('/logout', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const { refreshToken } = req.body as { refreshToken?: string };
   if (refreshToken) {
-    await prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
+    await prisma.refreshToken.deleteMany({ where: { token: refreshToken, userId: req.userId } });
   }
   res.json({ message: 'Logged out successfully' });
 });

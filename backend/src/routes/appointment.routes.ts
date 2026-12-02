@@ -68,7 +68,7 @@ router.get('/slots/:doctorId/:date', requireAuth, async (req: AuthRequest, res: 
   const date = String(req.params['date'] ?? '');
 
   const booked = await prisma.appointment.findMany({
-    where: { doctorId, scheduledDate: date, status: { in: ['booked', 'confirmed', 'in_progress'] } },
+    where: { doctorId, hospitalId: req.hospitalId, scheduledDate: date, status: { in: ['booked', 'confirmed', 'in_progress'] } },
     select: { scheduledTime: true },
   });
   const bookedTimes = new Set(booked.map((a) => a.scheduledTime));
@@ -102,7 +102,7 @@ router.get('/doctor/:doctorId', requireAuth, requireRole('doctor', 'admin'), asy
 router.get('/patient/:patientId', requireAuth, async (req: AuthRequest, res: Response): Promise<void> => {
   const patientId = String(req.params['patientId'] ?? '');
   const appointments = await prisma.appointment.findMany({
-    where: { patientId },
+    where: { patientId, hospitalId: req.hospitalId },
     include: {
       doctor: { select: { name: true, speciality: true, gender: true } },
       hospital: { select: { name: true, code: true } },
@@ -117,7 +117,7 @@ router.patch('/:id', requireAuth, requireRole('doctor', 'admin'), async (req: Au
   const id = String(req.params['id'] ?? '');
   const { status, notes } = req.body as { status?: string; notes?: string };
   const appointment = await prisma.appointment.update({
-    where: { id },
+    where: { id, hospitalId: req.hospitalId },
     data: { ...(status ? { status } : {}), ...(notes ? { notes } : {}) },
     include: { doctor: { select: { name: true } }, patient: { select: { name: true, uhid: true } } },
   });

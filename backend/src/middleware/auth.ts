@@ -27,6 +27,9 @@ export function requireAuth(req: AuthRequest, res: Response, next: NextFunction)
   const token = authHeader.slice(7);
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as JwtPayload;
+    if (!payload.sub || !payload.role || !payload.hospitalId) {
+      res.status(401).json({ error: 'Invalid staff token' }); return;
+    }
     req.userId = payload.sub;
     req.userRole = payload.role;
     req.hospitalId = payload.hospitalId;

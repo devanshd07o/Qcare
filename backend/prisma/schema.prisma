@@ -81,6 +81,8 @@ model RefreshToken {
 // PATIENT
 // ─────────────────────────────────────────────
 model Patient {
+  importVisitId String?
+  @@unique([hospitalId, importVisitId])
   id          String   @id @default(cuid())
   uhid        String   @unique // e.g. "QC-2026-9411"
   qrSessionId String   @unique // short code encoded in QR, e.g. "QC-9411"
@@ -222,6 +224,7 @@ model Appointment {
 // LAB REPORT
 // ─────────────────────────────────────────────
 model LabReport {
+  queueTokenId String? @unique
   id           String   @id @default(cuid())
   patientId    String
   patient      Patient  @relation(fields: [patientId], references: [id])

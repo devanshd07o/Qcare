@@ -1,3 +1,4 @@
+import { VisitImport } from './VisitImport';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useHospitalStore, getHospitalState, resolveIndianDoctorAvatar, belongsToHospital } from '../../store/useHospitalStore';
 import { REGISTERED_HOSPITALS } from '../../data/mockHospitalData';
@@ -1872,6 +1873,7 @@ export const DoctorPortal: React.FC = () => {
       ======================================================== */}
       {mainViewMode === 'records' && (
         <BlurFade duration={0.18} offset={4}>
+          <VisitImport />
           <div className="rounded-[10px] border border-[#E2E8F0] bg-white overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">

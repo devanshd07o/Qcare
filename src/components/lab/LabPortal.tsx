@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useHospitalStore, belongsToHospital } from '../../store/useHospitalStore';
+import { PortalNavigation } from '../common/PortalNavigation';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import {
@@ -11,8 +12,6 @@ import {
   Users,
   Clock,
   FileText,
-  ChevronDown,
-  LogOut,
   X,
   Search,
   FlaskConical,
@@ -27,8 +26,7 @@ import {
   Volume2,
   Brain,
   Wind,
-  Bone,
-  Check
+  Bone
 } from 'lucide-react';
 
 function renderDepartmentIcon(iconName: string, className: string) {
@@ -69,8 +67,7 @@ export const LabPortal: React.FC = () => {
     putOnHold,
     recallFromHold,
     completeTestAndUploadReport,
-    skipToken,
-    signOut
+    skipToken
   } = useHospitalStore();
 
   const currentDept = departments.find(d => d.id === activeBayDepartmentId) || departments[0];
@@ -96,29 +93,6 @@ export const LabPortal: React.FC = () => {
   const activeTest = tests.find(t => t.id === currentToken?.testId);
   const nextToken = waitingTokens.find(t => t.id !== currentToken?.id);
 
-  /* ── custom station dropdown state & outside click ── */
-  const [isStationMenuOpen, setIsStationMenuOpen] = useState(false);
-  const stationMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (stationMenuRef.current && !stationMenuRef.current.contains(e.target as Node)) {
-        setIsStationMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsStationMenuOpen(false);
-    };
-    if (isStationMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      document.addEventListener('keydown', handleKeyDown);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isStationMenuOpen]);
-
   /* ── queue tab + search ── */
   const [queueTab, setQueueTab] = useState<'waiting' | 'on_hold' | 'completed'>('waiting');
   const [queueSearch, setQueueSearch] = useState('');
@@ -131,15 +105,7 @@ export const LabPortal: React.FC = () => {
 
   /* ── auto-populate metric defaults when patient/test changes ── */
   useEffect(() => {
-    if (activeTest?.metricTemplates) {
-      const map: Record<string, string> = {};
-      activeTest.metricTemplates.forEach(t => {
-        map[t.label] = t.defaultValue || '';
-      });
-      setMetricValues(map);
-    } else {
-      setMetricValues({});
-    }
+    setMetricValues({});
     setTechRemarks('');
   }, [currentToken?.id, activeTest?.id]);
 
@@ -194,176 +160,35 @@ export const LabPortal: React.FC = () => {
   if (!currentDept) return null;
 
   return (
+    <PortalNavigation title="Diagnostic stations" context={currentHospital.shortName} active={currentDept.id}
+      onSelect={id => {
+        setActiveBayDepartmentId(id);
+        setSelectedTokenId(null);
+        setIsReportModalOpen(false);
+        setQueueSearch('');
+        setQueueTab('waiting');
+      }}
+      items={departments.map(dept => ({
+        id: dept.id, label: dept.name, detail: dept.location.room,
+        icon: renderDepartmentIcon(dept.iconName, 'w-4 h-4 shrink-0'),
+        count: queueTokens.filter(t => t.departmentId === dept.id && ['waiting', 'called', 'in_progress'].includes(t.status)).length
+      }))}>
     <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] font-sans text-[#0F172A] pb-12 space-y-6">
       {/* ══════════════════════════════════════════════════════════════════
           TOPBAR (Clinical White Surface + #E2E8F0 Border)
       ══════════════════════════════════════════════════════════════════ */}
-      <header className="qc-header-bar rounded-[10px] px-4 sm:px-5 py-3 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
-          {/* Brand mark */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-[8px] bg-[#102A43] text-white flex items-center justify-center shrink-0">
-              <FlaskConical className="w-4 h-4" strokeWidth={1.75} />
-            </div>
-            <div className="leading-[1.2]">
-              <div className="text-[11px] font-medium text-[#64748B] tracking-wide">
-                {currentHospital.shortName}
-              </div>
-              <div className="text-[15px] font-semibold text-[#0F172A] leading-[1.2]">
-                Lab Portal
-              </div>
-            </div>
-          </div>
-
-          <div className="w-px h-6 bg-[#E2E8F0] shrink-0 hidden sm:block" />
-
-          {/* Station dropdown */}
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[12px] font-medium text-[#64748B] shrink-0 hidden sm:inline">
-              Station
-            </span>
-            <div className="relative" ref={stationMenuRef}>
-              <button
-                type="button"
-                onClick={() => setIsStationMenuOpen(prev => !prev)}
-                className={`h-9 pl-2.5 pr-3 rounded-[8px] bg-white border transition-colors duration-150 flex items-center gap-2 text-left cursor-pointer max-w-full ${
-                  isStationMenuOpen
-                    ? 'border-[#087C80] ring-[3px] ring-[rgba(8,124,128,0.2)]'
-                    : 'border-[#CBD5E1] hover:border-[#94A3B8]'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-[6px] bg-[#F0FDFA] text-[#087C80] flex items-center justify-center shrink-0 border border-[#E2E8F0]">
-                  {renderDepartmentIcon(currentDept.iconName, 'w-3.5 h-3.5')}
-                </span>
-                <span className="text-[13px] font-semibold text-[#0F172A] truncate max-w-[140px] sm:max-w-[220px]">
-                  {currentDept.name}
-                </span>
-                <span className="text-[12px] tabular-nums text-[#64748B] shrink-0 hidden md:inline">
-                  ({currentDept.location.room})
-                </span>
-                {waitingTokens.length > 0 && (
-                  <span className="text-[11px] tabular-nums font-semibold text-[#087C80] shrink-0">
-                    · {waitingTokens.length} waiting
-                  </span>
-                )}
-                <ChevronDown
-                  className={`w-4 h-4 text-[#64748B] transition-transform duration-150 shrink-0 ${
-                    isStationMenuOpen ? 'rotate-180 text-[#087C80]' : ''
-                  }`}
-                  strokeWidth={1.75}
-                />
-              </button>
-
-              {isStationMenuOpen && (
-                <div className="absolute top-full left-0 mt-1.5 z-50 w-[min(360px,calc(100vw-2rem))] rounded-[10px] bg-white border border-[#E2E8F0] shadow-[0_12px_28px_-6px_rgba(15,23,42,0.14)] p-2 space-y-1">
-                  <div className="px-2.5 py-2 border-b border-[#E2E8F0] flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#64748B]">
-                      Diagnostic stations
-                    </span>
-                    <span className="text-[11px] tabular-nums text-[#64748B]">
-                      {departments.length} active
-                    </span>
-                  </div>
-
-                  <div className="max-h-[320px] overflow-y-auto overscroll-contain space-y-1 pt-1">
-                    {departments.map(dept => {
-                      const isSelected = dept.id === currentDept.id;
-                      const deptWaitingCount = queueTokens.filter(
-                        t =>
-                          t.departmentId === dept.id &&
-                          (t.status === 'waiting' || t.status === 'called' || t.status === 'in_progress')
-                      ).length;
-
-                      return (
-                        <button
-                          key={dept.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveBayDepartmentId(dept.id);
-                            setSelectedTokenId(null);
-                            setIsReportModalOpen(false);
-                            setIsStationMenuOpen(false);
-                          }}
-                          className={`w-full p-2.5 rounded-[8px] flex items-center justify-between gap-2.5 transition-colors duration-150 text-left cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#F0FDFA] border border-[#087C80]/30'
-                              : 'hover:bg-[#F8FAFC] border border-transparent'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className={`w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 ${
-                                isSelected
-                                  ? 'bg-[#087C80] text-white'
-                                  : 'bg-[#F1F5F9] text-[#475569]'
-                              }`}
-                            >
-                              {renderDepartmentIcon(dept.iconName, 'w-3.5 h-3.5')}
-                            </div>
-                            <div className="min-w-0">
-                              <div
-                                className={`text-[13px] truncate ${
-                                  isSelected ? 'font-semibold text-[#0F172A]' : 'font-medium text-[#0F172A]'
-                                }`}
-                              >
-                                {dept.name}
-                              </div>
-                              <div className="text-[11px] text-[#64748B] tabular-nums truncate">
-                                {dept.location.room} · {dept.location.floor}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            {deptWaitingCount > 0 && (
-                              <span className="tabular-nums text-[11px] font-medium text-[#334155]">
-                                {deptWaitingCount} wait
-                              </span>
-                            )}
-                            {isSelected && <Check className="w-4 h-4 text-[#087C80] shrink-0" strokeWidth={2} />}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <span className="text-[12px] text-[#64748B] tabular-nums hidden lg:inline truncate">
-              {currentDept.location.floor} · {currentDept.location.building || currentHospital.shortName}
-            </span>
-          </div>
-        </div>
-
-        {/* Staff identity + logout */}
-        <div className="flex items-center gap-3 shrink-0 ml-auto">
-          <div className="text-right leading-[1.3]">
-            <span className="text-[13px] font-semibold text-[#0F172A] block">
-              {currentCounter?.technicianName || 'Lab Technician'}
-            </span>
-            <span className="text-[11px] text-[#64748B] tabular-nums">
-              {currentCounter?.code || 'BAY-1'} · {currentDept.location.room}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => signOut()}
-            className="h-9 w-9 rounded-[8px] border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] hover:border-[#CBD5E1] text-[#334155] hover:text-[#0F172A] flex items-center justify-center transition-colors duration-150 cursor-pointer"
-            title="Sign out"
-            aria-label="Sign out"
-          >
-            <LogOut className="w-4 h-4" strokeWidth={1.75} />
-          </button>
-        </div>
+      <header className="flex justify-between items-center border-b border-slate-200 pb-3 gap-3">
+        <div><h1 className="text-xl font-semibold">{currentDept.name}</h1>
+          <p className="text-sm text-slate-600">{currentDept.location.room} · {currentDept.location.floor}</p></div>
+        <span className="text-sm text-slate-600">{currentCounter?.technicianName}</span>
       </header>
 
       {/* ══════════════════════════════════════════════════════════════════
           MAIN LAYOUT — left: counter (5 cols) | right: queue (7 cols)
       ══════════════════════════════════════════════════════════════════ */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT — Active Serving Console */}
-        <div className="lg:col-span-5 space-y-6 min-w-0">
+        <div className="xl:col-span-5 space-y-6 min-w-0">
           <div className="rounded-[10px] border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
             {/* Panel sub-header */}
             <div className="px-4 sm:px-5 py-3.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
@@ -560,7 +385,7 @@ export const LabPortal: React.FC = () => {
         </div>
 
         {/* RIGHT — Scrollable Patient Queue Hub */}
-        <div className="lg:col-span-7 rounded-[10px] border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden min-w-0">
+        <div className="xl:col-span-7 rounded-[10px] border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden min-w-0">
           <div className="px-4 sm:px-5 pt-4 pb-0 bg-[#F8FAFC] border-b border-[#E2E8F0] space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -811,6 +636,7 @@ export const LabPortal: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <Input
                         type="text"
+                        aria-label={tmpl.label}
                         required
                         value={metricValues[tmpl.label] || ''}
                         onChange={e => setMetricValues(p => ({ ...p, [tmpl.label]: e.target.value }))}
@@ -865,5 +691,6 @@ export const LabPortal: React.FC = () => {
         </div>
       )}
     </div>
+    </PortalNavigation>
   );
 };

@@ -33,6 +33,7 @@ import {
   dispenseMedicationsAction,
   loginPharmacistAction,
   applyExternalSyncAction,
+  importVisitsAction,
   getHospitalState,
   getMemoizedRoutingPlan,
   belongsToHospital,
@@ -1269,28 +1270,32 @@ describe('Hospital State Machine & End-to-End Workflow', () => {
     it('#39 prevents privilege escalation to doctor on navigateBackAction with empty history for non-doctor roles', () => {
       loginPharmacistAction('Pharm Priya', 'Max Pharmacy', '1234', 'MAX-01');
       // Simulate direct session (e.g. page reload or QR deep-link) with empty history
-      const s = getHospitalState();
-      applyExternalSyncAction({
-        ...s,
-        navigationHistory: [],
-        stateVersion: s.stateVersion + 1,
-        updatedAtMs: Date.now() + 1000
-      });
+      getHospitalState().navigationHistory = [];
 
       navigateBackAction(true);
       expect(getHospitalState().currentUser).toBeNull();
 
       loginAsPatientWithSessionAction('QC-9411');
-      const sPat = getHospitalState();
-      applyExternalSyncAction({
-        ...sPat,
-        navigationHistory: [],
-        stateVersion: sPat.stateVersion + 1,
-        updatedAtMs: Date.now() + 2000
-      });
+      getHospitalState().navigationHistory = [];
 
       navigateBackAction(true);
       expect(getHospitalState().currentUser).toBeNull();
     });
+  });
+});
+
+describe('Visit import', () => {
+  it('validates the whole batch and reuses the same patient and token on retries', () => {
+    resetToCleanSlateAction();
+    const row = { visitId: 'source-123', name: 'Import Example', age: 35, gender: 'Other',
+      contact: '9876543210', testIds: ['test-cbc'] };
+    expect(() => importVisitsAction([row, { ...row, visitId: 'bad', testIds: ['unknown'] }])).toThrow('Visit 2');
+    expect(getHospitalState().patients).toHaveLength(0);
+    expect(importVisitsAction([row])).toEqual({ imported: 1, skipped: 0 });
+    expect(importVisitsAction([row])).toEqual({ imported: 0, skipped: 1 });
+    const { patients, queueTokens } = getHospitalState();
+    expect(queueTokens).toHaveLength(1);
+    expect(queueTokens[0].patientId).toBe(patients[0].id);
+    expect(loginAsPatientWithSessionAction(patients[0].qrSessionId)).toBe(true);
   });
 });

@@ -20,7 +20,7 @@ router.post('/dispense', requireAuth, requireRole('pharmacist'), async (req: Aut
   const { prescriptionId, pharmacyName, medicationIds, notes } = result.data;
 
   const prescription = await prisma.prescription.findUnique({
-    where: { id: prescriptionId },
+    where: { id: prescriptionId, hospitalId: req.hospitalId },
     include: { medications: true },
   });
   if (!prescription) { res.status(404).json({ error: 'Prescription not found' }); return; }
@@ -28,7 +28,7 @@ router.post('/dispense', requireAuth, requireRole('pharmacist'), async (req: Aut
     res.status(400).json({ error: `Prescription is ${prescription.status}` }); return;
   }
   if (prescription.validUntil < new Date()) {
-    await prisma.prescription.update({ where: { id: prescriptionId }, data: { status: 'expired' } });
+    await prisma.prescription.update({ where: { id: prescriptionId, hospitalId: req.hospitalId }, data: { status: 'expired' } });
     res.status(400).json({ error: 'Prescription has expired' }); return;
   }
 
@@ -50,13 +50,13 @@ router.post('/dispense', requireAuth, requireRole('pharmacist'), async (req: Aut
     },
   });
 
-  const refreshed = await prisma.prescription.findUnique({ where: { id: prescriptionId }, include: { medications: true } });
+  const refreshed = await prisma.prescription.findUnique({ where: { id: prescriptionId, hospitalId: req.hospitalId }, include: { medications: true } });
   const allDispensed = refreshed?.medications.every((m) => m.dispensed) ?? false;
   const someDispensed = refreshed?.medications.some((m) => m.dispensed) ?? false;
   const newStatus = allDispensed ? 'fully_dispensed' : someDispensed ? 'partially_dispensed' : 'active';
 
   await prisma.prescription.update({
-    where: { id: prescriptionId },
+    where: { id: prescriptionId, hospitalId: req.hospitalId },
     data: { status: newStatus, dispensedAt: new Date(), dispensedBy: pharmacist?.name ?? '', dispensedPharmacy: pharmacyName },
   });
 
@@ -77,7 +77,7 @@ router.post('/dispense', requireAuth, requireRole('pharmacist'), async (req: Aut
 router.get('/dispense-history/:patientId', requireAuth, requireRole('pharmacist', 'doctor', 'admin'), async (req: AuthRequest, res: Response): Promise<void> => {
   const patientId = String(req.params['patientId'] ?? '');
   const records = await prisma.pharmacyDispenseRecord.findMany({
-    where: { patientId },
+    where: { patientId, hospitalId: req.hospitalId },
     include: { prescription: { include: { medications: true, doctor: { select: { name: true } } } } },
     orderBy: { dispensedAt: 'desc' },
   });
@@ -88,7 +88,7 @@ router.get('/dispense-history/:patientId', requireAuth, requireRole('pharmacist'
 router.get('/scan/:qrSessionId', requireAuth, requireRole('pharmacist'), async (req: AuthRequest, res: Response): Promise<void> => {
   const qrSessionId = String(req.params['qrSessionId'] ?? '');
   const patient = await prisma.patient.findUnique({
-    where: { qrSessionId },
+    where: { qrSessionId, hospitalId: req.hospitalId },
     select: { id: true, name: true, uhid: true, age: true, gender: true, allergies: true },
   });
   if (!patient) { res.status(404).json({ error: 'No patient found for this QR code' }); return; }

@@ -67,3 +67,18 @@ All 45 unit and integration tests verify:
 - Multi-tenant hospital isolation and URL tenant synchronization.
 - Real-time queue routing math, fasting priority, and stability locks.
 - Full end-to-end patient lifecycle: Registration → Token Minting → QR Loading → Lab Call & Chime → Metric Upload → Doctor Verification & Discharge.
+
+## Connected hospital visits
+
+Use `/visits` for a database-backed visit shared across devices. The browser-only run (`npm run dev`) and `/workstation` keep the browser-local workstation and its stored records. The two workspaces use independent stores.
+
+1. Run `npm ci` at the root and in `backend`. Copy `backend/.env.example` to `backend/.env` and set independent random JWT secrets.
+2. In `backend`, create the default SQLite file if needed with `node -e "require('fs').closeSync(require('fs').openSync('prisma/dev.db', 'a'))"`. Run `npm run db:generate` and `npm run db:migrate:prod`. For a fresh local demo database, run `npm run db:seed`. The seed creates staff accounts for testing.
+3. From the root run `npm run dev:full`. Open `http://localhost:3000/visits`. Vite proxies API calls to port 4000. For a deployed build route `/api` to Express or set `VITE_API_URL` to the API base before building.
+4. In a seeded local database, sign in as `doctor@max01.qcare` and register a visit with a test, or select **Import visits** for the JSON format and hospital department codes. Each external visit ID is imported once per hospital. An invalid row aborts the batch.
+5. Open the new record and its **Open patient pass** link. The link grants read access to that visit for seven days. In another browser session, sign in as `lab@max01.qcare`, choose the ordered station, call the patient, and enter findings. Both demo accounts use the seed password `QCare@123`.
+6. Verify the submitted report in the doctor record. The patient pass refreshes every five seconds. To open it on another device, serve the app at an address reachable by that device.
+
+Run `npm test` at the root for store and routing tests. Run `npm test` in `backend` for the HTTP workflow test using a temporary SQLite database.
+
+Existing database records also support patient passes. Migrations add nullable columns and indexes. Browser-local visits can be registered from JSON via **Past records → Import visits**. Its example uses the local catalogue's test IDs.

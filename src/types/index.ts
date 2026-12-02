@@ -158,6 +158,7 @@ export interface QueueToken {
 }
 
 export interface Patient {
+  importVisitId?: string;
   id: string;
   hospitalId?: string;
   hospitalCode?: string;

@@ -2,7 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth';
-import { generateUHID, generateQRSessionId } from '../utils/auth';
+import { generateUHID, generateQRSessionId, issueVisitPass } from '../utils/auth';
 
 const router = Router();
 
@@ -92,7 +92,7 @@ router.get('/', requireAuth, requireRole('doctor', 'admin', 'lab_tech'), async (
 router.get('/qr/:sessionId', requireAuth, requireRole('doctor', 'pharmacist', 'lab_tech', 'admin'), async (req: AuthRequest, res: Response): Promise<void> => {
   const sessionId = String(req.params['sessionId'] ?? '');
   const patient = await prisma.patient.findUnique({
-    where: { qrSessionId: sessionId },
+    where: { qrSessionId: sessionId, hospitalId: req.hospitalId },
     include: {
       prescriptions: {
         where: { status: { in: ['active', 'partially_dispensed'] } },
@@ -119,11 +119,12 @@ router.get('/:id', requireAuth, requireRole('doctor', 'pharmacist', 'lab_tech', 
       prescriptions: { include: { medications: true, doctor: { select: { name: true, speciality: true } } }, orderBy: { issuedAt: 'desc' } },
       labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' } },
       appointments: { include: { doctor: { select: { name: true, speciality: true } } }, orderBy: { scheduledDate: 'desc' } },
+      queueTokens: { orderBy: { issuedAt: 'asc' } },
       medicalHistory: { orderBy: { date: 'desc' }, take: 50 },
     },
   });
   if (!patient) { res.status(404).json({ error: 'Patient not found' }); return; }
-  res.json({ patient });
+  res.set('Cache-Control', 'no-store').json({ patient: { ...patient, visitPass: req.userRole === 'doctor' ? issueVisitPass(patient.id) : undefined } });
 });
 
 // GET /api/patients/:id/self
@@ -133,7 +134,7 @@ router.get('/:id/self', requireAuth, async (req: AuthRequest, res: Response): Pr
     res.status(403).json({ error: 'Access denied' }); return;
   }
   const patient = await prisma.patient.findUnique({
-    where: { id },
+    where: { id, hospitalId: req.hospitalId },
     include: {
       prescriptions: { include: { medications: true, doctor: { select: { name: true, speciality: true } } }, orderBy: { issuedAt: 'desc' } },
       labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' } },

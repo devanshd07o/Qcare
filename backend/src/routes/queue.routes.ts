@@ -48,6 +48,8 @@ router.post('/tokens', requireAuth, requireRole('doctor', 'admin'), async (req: 
     where: { id: departmentId, hospitalId: req.hospitalId },
     select: { code: true },
   });
+  const patient = await prisma.patient.findFirst({ where: { id: patientId, hospitalId: req.hospitalId } });
+  if (!patient || !dept) { res.status(404).json({ error: 'Unknown patient or department' }); return; }
   const tokenNumber = `${dept?.code ?? 'T'}-${(existing + 1).toString().padStart(2, '0')}`;
 
   const token = await prisma.queueToken.create({
@@ -73,7 +75,7 @@ router.patch('/tokens/:id', requireAuth, requireRole('lab_tech', 'doctor', 'admi
   if (!status) { res.status(400).json({ error: 'Status required' }); return; }
 
   const token = await prisma.queueToken.update({
-    where: { id },
+    where: { id, hospitalId: req.hospitalId },
     data: {
       status,
       ...(counterId ? { counterId } : {}),

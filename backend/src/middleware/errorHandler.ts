@@ -10,7 +10,8 @@ export function errorHandler(
   res: Response,
   _next: NextFunction
 ): void {
-  const statusCode = err.statusCode ?? 500;
+  const missingRecord = 'code' in err && err.code === 'P2025';
+  const statusCode = missingRecord ? 404 : err.statusCode ?? 500;
   const message = err.message ?? 'Internal Server Error';
 
   if (process.env['NODE_ENV'] !== 'production') {
@@ -18,7 +19,7 @@ export function errorHandler(
   }
 
   res.status(statusCode).json({
-    error: message,
+    error: missingRecord ? 'Record not found' : statusCode >= 500 ? 'Internal server error' : message,
     ...(process.env['NODE_ENV'] !== 'production' && { stack: err.stack }),
   });
 }
