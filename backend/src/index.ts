@@ -18,6 +18,7 @@ import queueRoutes from './routes/queue.routes';
 import hospitalRoutes from './routes/hospital.routes';
 import workspaceRoutes from './routes/workspace.routes';
 import aiRoutes from './routes/ai.routes';
+import contactRoutes from './routes/contact.routes';
 
 export const app = express();
 
@@ -87,6 +88,13 @@ app.use('/api/lab', labRoutes);
 app.use('/api/queue', queueRoutes);
 app.use('/api/hospitals', hospitalRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/contact', rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many contact requests, please try again shortly.' },
+}), contactRoutes);
 app.use('/api/ai', rateLimit({
   windowMs: 60 * 1000,
   max: 30,

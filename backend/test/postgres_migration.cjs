@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { readFileSync } = require('node:fs');
+const { readdirSync, readFileSync } = require('node:fs');
 const path = require('node:path');
 
 test('PostgreSQL schema and baseline migration stay strictly in sync with schema.prisma', () => {
@@ -13,14 +13,16 @@ test('PostgreSQL schema and baseline migration stay strictly in sync with schema
     stdio: 'pipe',
   });
 
-  const lockContent = readFileSync(path.join(root, 'prisma', 'postgres', 'migrations', 'migration_lock.toml'), 'utf8');
+  const migrationsDir = path.join(root, 'prisma', 'postgres', 'migrations');
+  const lockContent = readFileSync(path.join(migrationsDir, 'migration_lock.toml'), 'utf8');
   assert.match(lockContent, /provider\s*=\s*"postgresql"/);
 
   const sqliteSchema = readFileSync(path.join(root, 'prisma', 'schema.prisma'), 'utf8');
-  const pgSql = readFileSync(
-    path.join(root, 'prisma', 'postgres', 'migrations', '202612110001_init_postgres', 'migration.sql'),
-    'utf8',
-  );
+  const pgSql = readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((entry) => readFileSync(path.join(migrationsDir, entry.name, 'migration.sql'), 'utf8'))
+    .join('\n');
 
   const models = [...sqliteSchema.matchAll(/^model\s+([A-Za-z0-9_]+)\s*\{/gm)].map((m) => m[1]);
   assert.ok(models.length >= 13, 'Expected at least 13 Prisma models in schema.prisma');
@@ -28,7 +30,7 @@ test('PostgreSQL schema and baseline migration stay strictly in sync with schema
   for (const model of models) {
     assert.ok(
       pgSql.includes(`CREATE TABLE "${model}"`),
-      `Missing PostgreSQL CREATE TABLE "${model}" in baseline migration`,
+      `Missing PostgreSQL CREATE TABLE "${model}" across migrations`,
     );
   }
 });

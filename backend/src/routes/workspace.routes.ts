@@ -200,6 +200,7 @@ function serializePatientRecord(
     age: p.age,
     gender: p.gender as 'Male' | 'Female' | 'Other',
     contact: p.contact,
+    email: p.email || undefined,
     bloodGroup: p.bloodGroup || undefined,
     priority: (p.priority || 'standard') as 'standard' | 'senior' | 'emergency',
     doctorPriority: 'normal' as const,
@@ -292,6 +293,7 @@ const registerVisitSchema = z.object({
   age: z.number().int().min(0).max(130),
   gender: z.enum(['Male', 'Female', 'Other']),
   contact: z.string().trim().min(6).max(20),
+  email: z.string().trim().max(120).optional().default(''),
   bloodGroup: z.string().optional(),
   priority: z.enum(['standard', 'senior', 'emergency']).optional().default('standard'),
   doctorPriority: z.enum(['normal', 'priority', 'urgent']).optional().default('normal'),
@@ -360,6 +362,7 @@ router.post('/patients', requireAuth, requireRole('doctor', 'admin'), async (req
         age: data.age,
         gender: data.gender,
         contact: data.contact,
+        email: data.email ?? '',
         bloodGroup: data.bloodGroup ?? '',
         priority: data.priority,
         chiefComplaint: data.chiefComplaint,
@@ -890,6 +893,10 @@ router.get('/public-pass/:query', async (req: Request, res: Response): Promise<v
   }
 
   const target = matched[0];
+  res.set('Cache-Control', 'no-store').json(await buildPublicPassPayload(target));
+});
+
+async function buildPublicPassPayload(target: any) {
   const { byId } = await buildHospitalMaps(target.hospitalId);
   const serialized = serializePatientRecord(target, byId, target.hospital.code);
 
@@ -929,12 +936,153 @@ router.get('/public-pass/:query', async (req: Request, res: Response): Promise<v
     estimatedWaitMinutes: t.estimatedWaitMinutes,
   }));
 
-  res.set('Cache-Control', 'no-store').json({
+  return {
     hospital: target.hospital,
     fetchedAt: new Date().toISOString(),
     hospitalActiveTokens,
     ...serialized,
+  };
+}
+
+const publicRegisterSchema = z.object({
+  hospitalCode: z.string().trim().min(2).max(40),
+  name: z.string().trim().min(2, 'Full name is required').max(100),
+  email: z.string().trim().email('Valid email address is required').max(120),
+  contact: z.string().trim().min(6, 'Mobile number is required').max(20),
+  age: z.coerce.number().int().min(0, 'Age must be 0 or above').max(130, 'Invalid age'),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  chiefComplaint: z.string().trim().max(240).optional().default('OPD Consultation'),
+});
+
+// POST /api/workspace/public-register — patient self-registration scoped to a registered hospital
+router.post('/public-register', async (req: Request, res: Response): Promise<void> => {
+  const parsed = publicRegisterSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: parsed.error.issues.map(i => i.message).join(', '),
+      details: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  const data = parsed.data;
+  const digits = data.contact.replace(/\D/g, '');
+  if (digits.length < 10) {
+    res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    return;
+  }
+  const normalizedPhone = digits.slice(-10);
+
+  const hospital = await findHospitalByCodeOrAlias(data.hospitalCode);
+  if (!hospital || !hospital.isActive) {
+    res.status(404).json({ error: 'Selected hospital was not found in the QCare network.' });
+    return;
+  }
+
+  const createdRecord = await prisma.$transaction(async tx => {
+    const attendingDoctor = await tx.user.findFirst({
+      where: { hospitalId: hospital.id, role: 'doctor', isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const existingHospitalPatients = await tx.patient.findMany({
+      where: { hospitalId: hospital.id },
+      select: { opdTokenNumber: true },
+    });
+
+    let maxOpdNum = 10;
+    for (const row of existingHospitalPatients) {
+      const m = /^OPD-(\d+)$/i.exec(row.opdTokenNumber || '');
+      if (m) {
+        maxOpdNum = Math.max(maxOpdNum, parseInt(m[1], 10));
+      }
+    }
+    const opdTokenNumber = `OPD-${maxOpdNum + 1}`;
+
+    const year = new Date().getFullYear();
+    let uhid = '';
+    let qrSessionId = '';
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const serial = String(Math.floor(1000 + Math.random() * 9000));
+      const candidateUhid = `QC-${year}-${serial}`;
+      const candidateQr = `QC-${serial}`;
+      const clash = await tx.patient.findFirst({
+        where: { OR: [{ uhid: candidateUhid }, { qrSessionId: candidateQr }] },
+        select: { id: true },
+      });
+      if (!clash) {
+        uhid = candidateUhid;
+        qrSessionId = candidateQr;
+        break;
+      }
+    }
+    if (!uhid || !qrSessionId) {
+      const suffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+      uhid = `QC-${year}-${suffix}`;
+      qrSessionId = `QC-${suffix}`;
+    }
+
+    const complaint = data.chiefComplaint.trim() || 'OPD Consultation';
+    const created = await tx.patient.create({
+      data: {
+        uhid,
+        qrSessionId,
+        hospitalId: hospital.id,
+        name: data.name,
+        age: data.age,
+        gender: data.gender,
+        contact: normalizedPhone,
+        email: data.email.toLowerCase(),
+        priority: data.age >= 60 ? 'senior' : 'standard',
+        chiefComplaint: complaint,
+        symptoms: complaint,
+        opdTokenNumber,
+        prescribedDoctorId: attendingDoctor?.id || 'doc-on-duty',
+        prescribedDoctorName: attendingDoctor?.name || 'Attending Physician',
+        prescribedDoctorRoom: attendingDoctor?.identifier || 'OPD Desk',
+        prescribedTestsJson: '[]',
+        prescribedTestItemsJson: '[]',
+        completedTestsJson: '[]',
+        assignedSmartRouteJson: '[]',
+        currentLockedDestinationTestId: '',
+        activeTokenIdsJson: '{}',
+        status: 'registered',
+        doctorReviewStatus: 'awaiting_prescription',
+        registrationTime: formatTimeLabel(new Date()),
+      },
+    });
+
+    await tx.medicalHistoryEntry.create({
+      data: {
+        patientId: created.id,
+        type: 'visit',
+        title: `Self-registration · ${hospital.shortName}`,
+        summary: `OPD token ${opdTokenNumber} · ${complaint}`,
+      },
+    });
+
+    return tx.patient.findUniqueOrThrow({
+      where: { id: created.id },
+      include: {
+        hospital: true,
+        queueTokens: { orderBy: { issuedAt: 'asc' } },
+        labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' } },
+        prescriptions: {
+          include: { medications: true, doctor: { select: { name: true } } },
+          orderBy: { issuedAt: 'desc' },
+        },
+        dispenseRecords: {
+          include: {
+            pharmacist: { select: { name: true } },
+            prescription: { include: { medications: true } },
+          },
+          orderBy: { dispensedAt: 'desc' },
+        },
+      },
+    });
   });
+
+  res.status(201).set('Cache-Control', 'no-store').json(await buildPublicPassPayload(createdRecord));
 });
 
 const externalPatientReportSchema = z.object({

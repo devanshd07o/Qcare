@@ -1,4 +1,4 @@
-import React, { useEffect, lazy, Suspense } from 'react';
+import React, { useEffect, useState, useCallback, lazy, Suspense } from 'react';
 import {
   useHospitalStore,
   setHospitalByCodeAction,
@@ -10,6 +10,7 @@ import {
 import { canSyncBackend, fetchHospitalSnapshotFromBackend } from './api/syncBridge';
 import { workspaceApi } from './api/client';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { LandingPage, NavigateToLoginOptions } from './components/public/LandingPage';
 import { Header } from './components/common/Header';
 import { GlobalTooltip } from './components/common/GlobalTooltip';
 import { SiteFooter } from './components/common/SiteFooter';
@@ -50,6 +51,45 @@ export default function App() {
     loginAsPatientWithSession
   } = useHospitalStore();
 
+  const readPublicRouteFromUrl = (): 'home' | 'login' => {
+    if (typeof window === 'undefined') return 'home';
+    const path = window.location.pathname.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    if (path === '/login' || path.startsWith('/login/') || params.get('view') === 'login') {
+      return 'login';
+    }
+    return 'home';
+  };
+
+  const [publicView, setPublicView] = useState<'home' | 'login'>(readPublicRouteFromUrl);
+  const [loginRouteOpts, setLoginRouteOpts] = useState<NavigateToLoginOptions>({});
+
+  const navigateToLogin = useCallback((opts?: NavigateToLoginOptions) => {
+    setLoginRouteOpts(opts || {});
+    setPublicView('login');
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams();
+        if (opts?.tab) params.set('tab', opts.tab);
+        if (opts?.patientMode) params.set('mode', opts.patientMode);
+        if (opts?.hospitalCode) params.set('hospital', opts.hospitalCode);
+        const query = params.toString();
+        window.history.pushState({ qcare: true, view: 'login', opts: opts || {} }, '', `/login${query ? `?${query}` : ''}`);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch {}
+    }
+  }, []);
+
+  const navigateToHome = useCallback(() => {
+    setPublicView('home');
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.pushState({ qcare: true, view: 'home' }, '', '/');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch {}
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       (window as any).__hospitalStore = useHospitalStore;
@@ -59,13 +99,6 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    try {
-      if (!window.history.state || !window.history.state.qcare) {
-        window.history.replaceState({ qcare: true, root: true, depth: 0 }, '');
-        window.history.pushState({ qcare: true, depth: 1 }, '');
-      }
-    } catch {}
-
     const handlePopState = () => {
       if (isInternalNavigationBack()) {
         return;
@@ -73,9 +106,8 @@ export default function App() {
 
       const handled = navigateBackAction(true);
       if (!handled) {
-        try {
-          window.history.pushState({ qcare: true, depth: 1 }, '');
-        } catch {}
+        const nextPublic = readPublicRouteFromUrl();
+        setPublicView(nextPublic);
       }
     };
 
@@ -170,7 +202,17 @@ export default function App() {
   }, [toastNotification, dismissToast]);
 
   if (!currentUser) {
-    return <AuthScreen />;
+    if (publicView === 'login') {
+      return (
+        <AuthScreen
+          initialTab={loginRouteOpts.tab}
+          initialPatientMode={loginRouteOpts.patientMode}
+          initialHospitalCode={loginRouteOpts.hospitalCode}
+          onBackToHome={navigateToHome}
+        />
+      );
+    }
+    return <LandingPage onNavigateLogin={navigateToLogin} />;
   }
 
   return (

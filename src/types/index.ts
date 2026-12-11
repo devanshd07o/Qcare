@@ -168,6 +168,7 @@ export interface Patient {
   age: number;
   gender: 'Male' | 'Female' | 'Other';
   contact: string;
+  email?: string;
   priority: PriorityLevel;
   doctorPriority?: DoctorPriority;
   prescribedDoctorId: string;

@@ -94,6 +94,7 @@ model Patient {
   age               Int
   gender            String // Male | Female | Other
   contact           String
+  email             String @default("")
   bloodGroup        String @default("")
   address           String @default("")
   emergencyContact  String @default("")
@@ -381,4 +382,21 @@ model MedicalHistoryEntry {
   appointment          Appointment?  @relation(fields: [linkedApptId], references: [id])
 
   @@index([patientId, date])
+}
+
+// ─────────────────────────────────────────────
+// HOSPITAL ONBOARDING CONTACT INQUIRY
+// ─────────────────────────────────────────────
+model HospitalInquiry {
+  id           String   @id @default(cuid())
+  hospitalName String
+  city         String   @default("")
+  contactName  String
+  email        String
+  phone        String   @default("")
+  message      String
+  status       String   @default("new") // new | contacted | onboarded
+  createdAt    DateTime @default(now())
+
+  @@index([status, createdAt])
 }

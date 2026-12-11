@@ -1,19 +1,23 @@
 // QCare API Client — Frontend ↔ Backend bridge
 // All API calls go through here. Handles auth tokens, refresh, errors.
 
-export function resolveApiBase(): string {
+export function resolveApiBase(configuredOverride?: string, hostnameOverride?: string): string {
   const configured = (
-    (typeof import.meta !== 'undefined' &&
+    configuredOverride ??
+    ((typeof import.meta !== 'undefined' &&
       (import.meta as unknown as { env?: Record<string, string> })?.env?.['VITE_API_URL']) ||
-    ''
+      '')
   ).trim();
   if (!configured) return '/api';
   const isConfiguredLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
+  const activeHostname =
+    hostnameOverride ??
+    (typeof window !== 'undefined' ? window.location.hostname : '');
   if (
     isConfiguredLocal &&
-    typeof window !== 'undefined' &&
-    window.location.hostname !== 'localhost' &&
-    window.location.hostname !== '127.0.0.1'
+    activeHostname &&
+    activeHostname !== 'localhost' &&
+    activeHostname !== '127.0.0.1'
   ) {
     return '/api';
   }
@@ -587,7 +591,58 @@ export const workspaceApi = {
       method: 'PUT',
       body: JSON.stringify({ testId, hospitalCode }),
     }, false),
+
+  publicRegisterPatient: (data: PublicPatientRegistrationPayload) =>
+    apiFetch<{
+      hospital?: ApiHospital;
+      fetchedAt?: string;
+      patient?: any;
+      tokens?: any[];
+      hospitalActiveTokens?: any[];
+      reports?: any[];
+      prescriptions?: any[];
+      dispenses?: any[];
+    }>('/workspace/public-register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }, false),
 };
+
+// ── Hospital Onboarding Contact API
+export const contactApi = {
+  submitInquiry: (data: HospitalInquiryPayload) =>
+    apiFetch<{
+      id: string;
+      hospitalName: string;
+      contactName: string;
+      email: string;
+      status: string;
+      submittedAt: string;
+      supportEmail?: string;
+    }>('/contact', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }, false),
+};
+
+export interface PublicPatientRegistrationPayload {
+  hospitalCode: string;
+  name: string;
+  email: string;
+  contact: string;
+  age: number;
+  gender: 'Male' | 'Female' | 'Other';
+  chiefComplaint?: string;
+}
+
+export interface HospitalInquiryPayload {
+  hospitalName: string;
+  city?: string;
+  contactName: string;
+  email: string;
+  phone?: string;
+  message: string;
+}
 
 // ── Payload types
 export interface RegisterPayload {

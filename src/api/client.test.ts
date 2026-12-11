@@ -9,8 +9,13 @@ describe('API Client Production Fallback Guards', () => {
     global.fetch = originalFetch;
   });
 
-  it('returns /api when no custom VITE_API_URL is configured', () => {
-    expect(resolveApiBase()).toBe('/api');
+  it('falls back to /api cleanly when empty or on non-localhost hosts', () => {
+    expect(resolveApiBase('')).toBe('/api');
+    expect(resolveApiBase('http://localhost:4000/api', 'qcare-hospital.netlify.app')).toBe('/api');
+    expect(resolveApiBase('http://localhost:4000/api', 'localhost')).toBe('http://localhost:4000/api');
+    expect(resolveApiBase('https://qcare-api.onrender.com/api/', 'qcare-hospital.netlify.app')).toBe(
+      'https://qcare-api.onrender.com/api'
+    );
   });
 
   it('rejects non-JSON 404 HTML responses cleanly as unreachable backend', async () => {

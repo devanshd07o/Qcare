@@ -35,6 +35,7 @@ import {
   applyExternalSyncAction,
   importVisitsAction,
   upsertPublicPatientPassAction,
+  registerPublicPatientAction,
   manuallySwitchNextTestAction,
   getHospitalState,
   getMemoizedRoutingPlan,
@@ -1371,5 +1372,38 @@ describe('Patient Portal Live Queue Telemetry & Manual Room Switch', () => {
 
     manuallySwitchNextTestAction(pat.id, null);
     expect(getHospitalState().patients.find(p => p.id === pat.id)?.currentLockedDestinationTestId).toBeUndefined();
+  });
+
+  it('registerPublicPatientAction scopes registration to chosen hospital, requires valid email, and opens patient pass', () => {
+    resetToCleanSlateAction();
+
+    expect(() =>
+      registerPublicPatientAction({
+        hospitalCode: 'APOLLO-02',
+        name: 'Karan Verma',
+        email: 'bad-email',
+        contact: '9811445566',
+        age: 34,
+        gender: 'Male',
+      })
+    ).toThrow(/email/i);
+
+    const regPat = registerPublicPatientAction({
+      hospitalCode: 'APOLLO-02',
+      name: 'Neha Sharma',
+      email: 'neha.sharma@example.com',
+      contact: '9811445566',
+      age: 31,
+      gender: 'Female',
+      chiefComplaint: 'Seasonal allergy',
+    });
+
+    const s = getHospitalState();
+    expect(regPat.hospitalCode).toBe('APOLLO-02');
+    expect(regPat.email).toBe('neha.sharma@example.com');
+    expect(s.currentHospital.code).toBe('APOLLO-02');
+    expect(s.activeRole).toBe('patient');
+    expect(s.selectedPatientId).toBe(regPat.id);
+    expect(s.currentUser?.identifier).toBe(regPat.uhid);
   });
 });

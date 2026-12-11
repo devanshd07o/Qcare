@@ -788,6 +788,7 @@ interface RegistrationInput {
   age: number | string;
   gender: 'Male' | 'Female' | 'Other';
   contact: string;
+  email?: string;
   chiefComplaint?: string;
   priority?: 'standard' | 'emergency';
 }
@@ -823,6 +824,7 @@ function buildPatient(data: RegistrationInput, snapshot: HospitalStoreState): Pa
     age: ageVal.value,
     gender: data.gender,
     contact: cleanPhone,
+    email: data.email ? sanitizeString(data.email).toLowerCase() : undefined,
     priority: calculatedPriority,
     doctorPriority: data.priority === 'emergency' ? 'urgent' : 'normal',
     prescribedDoctorId: activeDoctor?.id || 'doc-on-duty',
@@ -2053,6 +2055,64 @@ export function upsertPublicPatientPassAction(payload: {
 }
 
 /**
+ * Local fallback / offline registration when patient registers for a chosen hospital
+ */
+export function registerPublicPatientAction(data: {
+  hospitalCode: string;
+  name: string;
+  email: string;
+  contact: string;
+  age: number | string;
+  gender: 'Male' | 'Female' | 'Other';
+  chiefComplaint?: string;
+}): Patient {
+  const cleanEmail = sanitizeString(data.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address');
+  }
+
+  const targetHospital = findHospitalByQuery(data.hospitalCode) || state.currentHospital;
+  const scopedSnapshot: HospitalStoreState = {
+    ...state,
+    currentHospital: targetHospital,
+    currentUser: null,
+  };
+  const newPatient = buildPatient(
+    {
+      name: data.name,
+      age: data.age,
+      gender: data.gender,
+      contact: data.contact,
+      email: cleanEmail,
+      chiefComplaint: data.chiefComplaint || 'OPD Consultation',
+    },
+    scopedSnapshot
+  );
+
+  const nextHistory = pushNavigationHistory('Sign In Gate');
+  updateState(prev => ({
+    ...prev,
+    currentHospital: targetHospital,
+    departments: getDepartmentsForHospital(targetHospital.code || targetHospital.id),
+    counters: getCountersForHospital(targetHospital.code || targetHospital.id),
+    navigationHistory: nextHistory,
+    patients: [newPatient, ...prev.patients],
+    selectedPatientId: newPatient.id,
+    activeRole: 'patient',
+    currentUser: {
+      id: newPatient.id,
+      role: 'patient',
+      name: newPatient.name,
+      identifier: newPatient.uhid,
+      subtitle: newPatient.qrSessionId,
+    },
+    toastNotification: `Registered at ${targetHospital.shortName} · Token ${newPatient.opdTokenNumber}`,
+  }), true);
+
+  return newPatient;
+}
+
+/**
  * Load Doctor OPD Demo Queue via canonical dataset factory (non-destructive for dynamic patients)
  */
 export function loadDoctorDemoPatientsAction() {
@@ -3014,6 +3074,7 @@ export function useHospitalStore() {
     toggleDoctorSidebar: toggleDoctorSidebarAction,
     hydrateHospitalWorkspace: hydrateHospitalWorkspaceAction,
     upsertPublicPatientPass: upsertPublicPatientPassAction,
+    registerPublicPatient: registerPublicPatientAction,
     setLanguage: setLanguageAction,
     setSelectedPatientId: setSelectedPatientIdAction,
     setActiveBayDepartmentId: setActiveBayDepartmentIdAction,
