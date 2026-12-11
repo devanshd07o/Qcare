@@ -1003,10 +1003,10 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
                             {rep.metrics.slice(0, 6).map((m, idx) => (
                               <div
                                 key={`${rep.id}-m-${idx}`}
-                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-white border border-[#E2E8F0]"
+                                className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-2.5 py-1.5 rounded bg-white border border-[#E2E8F0] min-w-0"
                               >
-                                <span className="text-[#475569] truncate">{m.label}</span>
-                                <span className="font-semibold text-[#0F172A] tabular-nums shrink-0">
+                                <span className="text-[#475569]">{m.label}</span>
+                                <span className="font-semibold text-[#0F172A] tabular-nums break-words max-w-full">
                                   {m.value}{m.unit ? ` ${m.unit}` : ''}
                                 </span>
                               </div>
