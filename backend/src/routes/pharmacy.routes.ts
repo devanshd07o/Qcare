@@ -99,24 +99,50 @@ router.get('/scan/:qrSessionId', requireAuth, requireRole('pharmacist'), async (
         { opdTokenNumber: cleanQuery },
       ],
     },
-    select: { id: true, name: true, uhid: true, qrSessionId: true, age: true, gender: true, allergies: true },
+    select: {
+      id: true,
+      name: true,
+      uhid: true,
+      qrSessionId: true,
+      opdTokenNumber: true,
+      prescribedDoctorName: true,
+      prescribedDoctorRoom: true,
+      notes: true,
+      age: true,
+      gender: true,
+      allergies: true,
+    },
   });
   if (!patient) { res.status(404).json({ error: 'No patient found for this QR code' }); return; }
 
-  const prescriptions = await prisma.prescription.findMany({
-    where: {
-      patientId: patient.id,
-      status: { in: ['active', 'partially_dispensed', 'fully_dispensed'] },
-    },
-    include: {
-      medications: true,
-      doctor: { select: { name: true, speciality: true } },
-      hospital: { select: { name: true, code: true } },
-    },
-    orderBy: { issuedAt: 'desc' },
-  });
+  const [prescriptions, reports] = await Promise.all([
+    prisma.prescription.findMany({
+      where: {
+        patientId: patient.id,
+        hospitalId: req.hospitalId,
+        status: { in: ['active', 'partially_dispensed', 'fully_dispensed'] },
+      },
+      include: {
+        medications: true,
+        doctor: { select: { name: true, speciality: true } },
+        hospital: { select: { name: true, code: true } },
+      },
+      orderBy: { issuedAt: 'desc' },
+    }),
+    prisma.labReport.findMany({
+      where: {
+        patientId: patient.id,
+        hospitalId: req.hospitalId,
+      },
+      include: {
+        metrics: true,
+        technician: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
 
-  res.json({ patient, prescriptions });
+  res.json({ patient, prescriptions, reports });
 });
 
 export default router;

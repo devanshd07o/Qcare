@@ -268,6 +268,38 @@ test('unified station-login, walk-in register, lab report, discharge+Rx, pharmac
       data: [{ visitId: 'ext-1', name: 'Import Patient', age: 29, gender: 'Female', contact: '9822334455', testIds: ['test-cbc'] }],
     });
     assert.deepEqual(imp2.body, { imported: 0, skipped: 1 });
+
+    // 8. Doctor publishes Final Lab Report with followUpDate & handwritten sheet photo -> visible in BOTH Patient public-pass AND same-hospital Pharmacy scan
+    const tinyHandwrittenJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+    const finalDisRes = await call('/workspace/patients/pat-live-1/discharge', {
+      method: 'POST',
+      token: docToken,
+      data: {
+        doctorNotes: 'Continue Dolo SOS & return for review.',
+        doctorSignature: 'Dr. Ananya Sen',
+        followUpDate: '2026-12-25',
+        handwrittenImage: tinyHandwrittenJpeg,
+        medicationsSummary: 'Dolo 650 (650mg)',
+        publishFinalReport: true,
+      },
+    });
+    assert.equal(finalDisRes.status, 200);
+    assert.ok(finalDisRes.body.finalReport, 'finalReport should be returned when publishFinalReport=true');
+    assert.equal(finalDisRes.body.finalReport.testId, 'final-lab-report');
+    assert.equal(finalDisRes.body.finalReport.handwrittenImage, tinyHandwrittenJpeg);
+
+    const pharmScan = await call('/pharmacy/scan/QC-5501', { token: pharmToken });
+    assert.equal(pharmScan.status, 200);
+    assert.ok(Array.isArray(pharmScan.body.reports), 'pharmacy scan must return hospital-scoped reports');
+    const pharmFinalRep = pharmScan.body.reports.find(r => r.testId === 'final-lab-report');
+    assert.ok(pharmFinalRep, 'pharmacy scan must include Final Lab Report');
+    assert.equal(pharmFinalRep.handwrittenImage, tinyHandwrittenJpeg);
+
+    const updatedPass = await call('/workspace/public-pass/QC-5501?hospital=MAX-01');
+    assert.equal(updatedPass.status, 200);
+    const patientFinalRep = updatedPass.body.reports.find(r => r.testId === 'final-lab-report');
+    assert.ok(patientFinalRep, 'patient public pass must receive Final Lab Report');
+    assert.equal(patientFinalRep.handwrittenImage, tinyHandwrittenJpeg);
   } finally {
     await new Promise(resolve => server.close(resolve));
     await prisma.$disconnect();

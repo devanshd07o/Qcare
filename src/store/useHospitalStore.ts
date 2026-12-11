@@ -1852,16 +1852,33 @@ export function verifyLabReportAction(reportId: string, doctorNotes: string = ''
 /**
  * Doctor verifies reports and discharges patient (duplicate sign-off guarded)
  */
-export function verifyAndDischargePatientAction(patientId: string, doctorConclusionNotes: string = '') {
+export function verifyAndDischargePatientAction(
+  patientId: string,
+  doctorConclusionNotes: string = '',
+  options?: {
+    publishFinalReport?: boolean;
+    followUpDate?: string;
+    handwrittenImage?: string;
+    allowFollowUpUpdate?: boolean;
+  }
+) {
   let discharged = false;
   let sig = '';
+  let resolvedMedsSummary = '';
   const cleanNotes = sanitizeString(doctorConclusionNotes);
+  const cleanFollowUp = options?.followUpDate ? sanitizeString(options.followUpDate) : '';
+  const cleanHandwritten = options?.handwrittenImage || '';
+
   updateState(prev => {
     const patIdx = prev.patients.findIndex(p => p.id === patientId);
     if (patIdx === -1) return prev;
 
     const patient = prev.patients[patIdx];
-    if (patient.status === 'discharged' && patient.doctorReviewStatus === 'completed') {
+    if (
+      !options?.allowFollowUpUpdate &&
+      patient.status === 'discharged' &&
+      patient.doctorReviewStatus === 'completed'
+    ) {
       return prev;
     }
 
@@ -1873,19 +1890,112 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
       ...patient,
       status: 'discharged',
       doctorReviewStatus: 'completed',
-      notes: cleanNotes
+      notes: cleanNotes || patient.notes || ''
     };
 
-    const updatedReports = prev.clinicalReports.map(r =>
+    const verifiedExistingReports = prev.clinicalReports.map(r =>
       r.patientId === patientId
         ? {
             ...r,
             status: 'verified_by_doctor' as const,
-            doctorNotes: cleanNotes,
+            doctorNotes: cleanNotes || r.doctorNotes,
             doctorSignature: r.doctorSignature || signature
           }
         : r
     );
+
+    const updatedPrescriptions =
+      cleanFollowUp || cleanHandwritten
+        ? prev.prescriptions.map((rx, idx) => {
+            const firstMatchIdx = prev.prescriptions.findIndex(item => item.patientId === patientId);
+            if (idx !== firstMatchIdx) return rx;
+            return {
+              ...rx,
+              ...(cleanFollowUp ? { followUpDate: cleanFollowUp } : {}),
+              ...(cleanHandwritten ? { handwrittenImage: cleanHandwritten } : {})
+            };
+          })
+        : prev.prescriptions;
+
+    const patRxList = updatedPrescriptions.filter(rx => rx.patientId === patientId);
+    resolvedMedsSummary =
+      patRxList
+        .flatMap(rx => rx.medications.map(m => `${m.drugName} (${m.dose}, ${m.frequency} × ${m.duration})`))
+        .join('; ') || 'No medicines prescribed';
+
+    let finalReportsList = verifiedExistingReports;
+    if (options?.publishFinalReport) {
+      const individualPatReports = verifiedExistingReports.filter(
+        r => r.patientId === patientId && r.testId !== 'final-lab-report'
+      );
+      const hasCriticalFinding = individualPatReports.some(
+        r => r.isCritical || r.metrics.some(m => m.flag === 'critical')
+      );
+      const followUpDisplay = cleanFollowUp || patRxList[0]?.followUpDate || 'As advised by doctor';
+      const existingFinal = verifiedExistingReports.find(r => r.id === `rep-final-${patientId}`);
+      const attachedPhoto = cleanHandwritten || existingFinal?.handwrittenImage || patRxList[0]?.handwrittenImage || '';
+
+      const finalSummary = [
+        cleanNotes || patient.notes || 'Clinical consultation and diagnostic review completed.',
+        followUpDisplay && followUpDisplay !== 'As advised by doctor' ? `Follow-up: ${followUpDisplay}` : '',
+        resolvedMedsSummary !== 'No medicines prescribed' ? `Medicines: ${resolvedMedsSummary}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const finalReport: ClinicalReport = {
+        id: `rep-final-${patientId}`,
+        hospitalId: patient.hospitalId || prev.currentHospital.id,
+        hospitalCode: patient.hospitalCode || prev.currentHospital.code,
+        testId: 'final-lab-report',
+        testName: 'Final Lab Report',
+        technicalName: 'Doctor Follow-Up Summary & Prescribed Medicines',
+        patientId: patient.id,
+        patientUhid: patient.uhid,
+        patientName: patient.name,
+        technicianName: signature,
+        counterId: 'opd-final',
+        roomNo: patient.prescribedDoctorRoom || 'OPD Consultation',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        createdAtMs: Date.now(),
+        status: 'verified_by_doctor',
+        summary: finalSummary,
+        metrics: [
+          {
+            label: 'Diagnostic Reports Reviewed',
+            value: `${individualPatReports.length}`,
+            unit: 'report(s)',
+            normalRange: 'Doctor Reviewed',
+            flag: hasCriticalFinding ? 'high' : 'normal'
+          },
+          {
+            label: 'Follow-Up Visit',
+            value: followUpDisplay,
+            unit: '',
+            normalRange: 'OPD Schedule',
+            flag: 'normal'
+          },
+          {
+            label: 'Prescribed Medicines',
+            value: resolvedMedsSummary.slice(0, 180),
+            unit: '',
+            normalRange: 'Hospital Medical / Outside Pharmacy',
+            flag: 'normal'
+          }
+        ],
+        technicianNotes: followUpDisplay ? `Next Follow-Up: ${followUpDisplay}` : undefined,
+        isCritical: hasCriticalFinding,
+        doctorNotes: cleanNotes || patient.notes || 'All lab findings reviewed & signed off.',
+        doctorSignature: signature,
+        followUpDate: cleanFollowUp || patRxList[0]?.followUpDate,
+        handwrittenImage: attachedPhoto || undefined
+      };
+
+      finalReportsList = [
+        finalReport,
+        ...verifiedExistingReports.filter(r => r.id !== finalReport.id)
+      ];
+    }
 
     // A discharged patient must not keep occupying any diagnostic bay queue.
     // Release every still-open token so lab workstations drop the ghost row immediately.
@@ -1904,14 +2014,28 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
     return {
       ...prev,
       patients: updatedPatients,
-      clinicalReports: updatedReports,
+      clinicalReports: finalReportsList,
+      prescriptions: updatedPrescriptions,
       queueTokens: updatedQueueTokens,
       callingAlert: nextCallingAlert,
-      toastNotification: `Patient ${patient.name} (${patient.opdTokenNumber}) verified and discharged!`
+      toastNotification: options?.publishFinalReport
+        ? `Final Lab Report & medicines sent for ${patient.name}`
+        : `Patient ${patient.name} (${patient.opdTokenNumber}) verified and discharged!`
     };
   }, true);
   if (discharged) {
-    syncDischargePatient(patientId, cleanNotes, sig, msg => showToastAction(`DB sync warning: ${msg}`));
+    syncDischargePatient(
+      patientId,
+      cleanNotes,
+      sig,
+      msg => showToastAction(`DB sync warning: ${msg}`),
+      {
+        followUpDate: cleanFollowUp,
+        handwrittenImage: cleanHandwritten,
+        medicationsSummary: resolvedMedsSummary,
+        publishFinalReport: Boolean(options?.publishFinalReport)
+      }
+    );
   }
 }
 
@@ -2582,7 +2706,8 @@ export function issuePrescriptionAction(
   medications: IssueMedicationInput[],
   clinicalNotes: string = '',
   diagnosis?: string,
-  followUpDate?: string
+  followUpDate?: string,
+  handwrittenImage?: string
 ): Prescription | null {
   if (!medications || medications.length === 0) return null;
   const targetPatient = state.patients.find(p => p.id === patientId);
@@ -2646,6 +2771,7 @@ export function issuePrescriptionAction(
       clinicalNotes: cleanNotes || undefined,
       diagnosis: cleanDiagnosis,
       followUpDate: followUpDate ? sanitizeString(followUpDate) : undefined,
+      handwrittenImage: handwrittenImage || undefined,
       status: structuredMeds.every(m => m.dispensed)
         ? 'fully_dispensed'
         : structuredMeds.some(m => m.dispensed)

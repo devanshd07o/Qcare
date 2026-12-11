@@ -213,7 +213,7 @@ export const prescriptionApi = {
 // ── Pharmacy API
 export const pharmacyApi = {
   scanQR: (sessionId: string) =>
-    apiFetch<{ patient: ApiPatientSummary; prescriptions: ApiPrescription[] }>(`/pharmacy/scan/${sessionId}`),
+    apiFetch<{ patient: ApiPatientSummary; prescriptions: ApiPrescription[]; reports?: ApiLabReport[] }>(`/pharmacy/scan/${sessionId}`),
 
   dispense: (data: DispensePayload) =>
     apiFetch<{ dispenseRecord: ApiDispenseRecord }>('/pharmacy/dispense', {
@@ -395,6 +395,7 @@ export interface ApiPrescription {
   diagnosis: string;
   clinicalNotes: string;
   followUpDate: string;
+  handwrittenImage?: string;
   status: string;
   issuedAt: string;
   validUntil: string;
@@ -426,6 +427,11 @@ export interface ApiLabReport {
   summary: string;
   isCritical: boolean;
   doctorNotes: string;
+  doctorSignature?: string;
+  handwrittenImage?: string;
+  followUpDate?: string;
+  timestamp?: string;
+  technicianNotes?: string;
   technicianName: string;
   createdAt: string;
   metrics: ApiLabMetric[];

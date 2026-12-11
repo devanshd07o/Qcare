@@ -149,10 +149,29 @@ function downloadFormattedHospitalReportHtml(
       </thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="notes">
+    ${(() => {
+      const followUpHtml = report.followUpDate
+        ? `<div class="notes" style="margin-top:12px;background:#f0fdfa;border-color:#99f6e4;">
+            <span class="label" style="margin-bottom:4px;color:#0f766e;">Recommended Follow-Up Date</span>
+            <div style="font-weight:700;color:#115e59;">${escapeHtml(report.followUpDate)}</div>
+          </div>`
+        : '';
+      const validHandwritten =
+        typeof report.handwrittenImage === 'string' &&
+        /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(report.handwrittenImage.trim())
+          ? report.handwrittenImage.trim()
+          : '';
+      const photoHtml = validHandwritten
+        ? `<div class="notes" style="margin-top:12px;">
+            <span class="label" style="margin-bottom:6px;">Doctor Handwritten Sheet / Prescription Photo</span>
+            <img src="${escapeHtml(validHandwritten)}" alt="Doctor handwritten note" style="max-width:100%;max-height:520px;border:1px solid #cbd5e1;border-radius:6px;display:block;" />
+          </div>`
+        : '';
+      return `<div class="notes">
       <span class="label" style="margin-bottom:4px;">Interpretation &amp; Advice</span>
       <div>${escapeHtml(report.doctorNotes || report.summary)}</div>
-    </div>
+    </div>${followUpHtml}${photoHtml}`;
+    })()}
     <div class="footer">
       <div>Prepared at ${escapeHtml(report.roomNo || hospitalName)}</div>
       <div><strong>${escapeHtml(report.doctorSignature || patient?.prescribedDoctorName || 'Medical Officer')}</strong> · Authorized Signatory</div>
@@ -182,7 +201,7 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
   onConsumePrefill,
   onBack,
 }) => {
-  const { currentHospital, tests, uploadExternalPatientReport, language } = useHospitalStore();
+  const { currentHospital, tests, uploadExternalPatientReport, prescriptions, language } = useHospitalStore();
   const hi = language === 'hi';
 
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -335,8 +354,14 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
             </div>
 
             <div className="sm:text-right shrink-0">
-              <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#102A43]">
-                DIAGNOSTIC TEST REPORT
+              <div
+                className={`text-[11px] font-bold uppercase tracking-[0.06em] ${
+                  selectedReport.testId === 'final-lab-report' ? 'text-[#087C80]' : 'text-[#102A43]'
+                }`}
+              >
+                {selectedReport.testId === 'final-lab-report'
+                  ? 'FINAL LAB REPORT & FOLLOW-UP'
+                  : 'DIAGNOSTIC TEST REPORT'}
               </div>
               <div className="text-xs text-[#64748B] tabular-nums mt-0.5">
                 {selectedReport.timestamp}
@@ -516,16 +541,23 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
           </div>
 
           {/* Interpretation & Doctor Advice */}
-          <div className="mx-4 sm:mx-8 mt-5 rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569] block">
-              Interpretation &amp; Advice
-            </span>
+          <div className="mx-4 sm:mx-8 mt-5 rounded-[6px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#475569] block">
+                {language === 'hi' ? 'डॉक्टर सलाह और निष्कर्ष' : 'Interpretation & Advice'}
+              </span>
+              {selectedReport.followUpDate && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4F4] border border-[#087C80]/30 px-2.5 py-0.5 text-[11px] font-bold text-[#087C80] tabular-nums">
+                  {language === 'hi' ? 'अगली विज़िट:' : 'Follow-Up:'} {selectedReport.followUpDate}
+                </span>
+              )}
+            </div>
             <p className="text-[13px] text-[#0F172A] leading-[1.6] max-w-prose">
               {selectedReport.summary}
             </p>
             {selectedReport.doctorNotes && (
-              <p className="text-[13px] text-[#102A43] font-medium pt-1 border-t border-[#E2E8F0]">
-                Doctor Note: {selectedReport.doctorNotes}
+              <p className="text-[13px] text-[#102A43] font-medium pt-1.5 border-t border-[#E2E8F0]">
+                {language === 'hi' ? 'डॉक्टर नोट:' : 'Doctor Note:'} {selectedReport.doctorNotes}
               </p>
             )}
             {selectedReport.technicianNotes && (
@@ -534,6 +566,101 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
               </p>
             )}
           </div>
+
+          {(() => {
+            const linkedRxList =
+              selectedReport.testId === 'final-lab-report'
+                ? prescriptions.filter(
+                    p =>
+                      (p.patientId === selectedReport.patientId ||
+                        p.patientUhid.toUpperCase() === selectedReport.patientUhid.toUpperCase()) &&
+                      (p.hospitalId
+                        ? p.hospitalId === currentHospital.id
+                        : !p.hospitalCode || p.hospitalCode.toUpperCase() === currentHospital.code.toUpperCase())
+                  )
+                : [];
+            const validPhoto =
+              typeof selectedReport.handwrittenImage === 'string' &&
+              /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(
+                selectedReport.handwrittenImage.trim()
+              )
+                ? selectedReport.handwrittenImage.trim()
+                : '';
+
+            return (
+              <>
+                {linkedRxList.length > 0 && (
+                  <div className="mx-4 sm:mx-8 mt-4 rounded-[6px] border border-[#087C80]/25 bg-[#F0FDFA] p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#087C80]">
+                        {language === 'hi'
+                          ? 'लिखी गई दवाइयाँ (मेडिकल स्टोर से लिंक)'
+                          : 'Prescribed Medicines (Linked to Hospital Store)'}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#115E59] tabular-nums">
+                        {linkedRxList.reduce((sum, rx) => sum + rx.medications.length, 0)}{' '}
+                        {language === 'hi' ? 'दवाइयाँ' : 'items'}
+                      </span>
+                    </div>
+                    <ul className="divide-y divide-[#087C80]/15 text-[13px]">
+                      {linkedRxList.flatMap(rx =>
+                        rx.medications.map(med => (
+                          <li key={med.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[#0F172A]">
+                              {med.drugName}{' '}
+                              <span className="font-normal text-[#475569]">{med.dose}</span>
+                            </span>
+                            <span className="text-xs text-[#0F766E] tabular-nums">
+                              {med.frequency} · {med.duration}
+                            </span>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                    <p className="text-[11px] text-[#0F766E]">
+                      {language === 'hi'
+                        ? 'आप ये दवाइयाँ इसी अस्पताल के मेडिकल स्टोर से QR दिखाकर या किसी भी बाहर के मेडिकल स्टोर से पर्ची प्रिंट दिखाकर ले सकते हैं।'
+                        : 'Collect via QR at this hospital medical store or print your prescription for any outside pharmacy.'}
+                    </p>
+                  </div>
+                )}
+
+                {validPhoto && (
+                  <div className="mx-4 sm:mx-8 mt-4 rounded-[6px] border border-[#E2E8F0] bg-white p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[#102A43]">
+                        {language === 'hi'
+                          ? 'डॉक्टर की हस्तलिखित रिपोर्ट / पर्ची'
+                          : 'Doctor Handwritten Report / Note Photo'}
+                      </span>
+                      <a
+                        href={validPhoto}
+                        download={`${selectedReport.patientUhid || 'patient'}-doctor-handwritten-note.jpg`}
+                        className="text-xs font-semibold text-[#087C80] hover:underline"
+                      >
+                        {language === 'hi' ? 'फोटो डाउनलोड करें' : 'Download Photo'}
+                      </a>
+                    </div>
+                    <img
+                      src={validPhoto}
+                      alt="Doctor handwritten clinical note"
+                      className="max-h-72 w-auto rounded-[6px] border border-[#CBD5E1] bg-[#F8FAFC] object-contain"
+                    />
+                    <details className="text-xs text-[#475569]">
+                      <summary className="cursor-pointer font-semibold text-[#087C80] select-none py-1">
+                        {language === 'hi' ? 'बड़ा आकार देखें' : 'View full-width photo'}
+                      </summary>
+                      <img
+                        src={validPhoto}
+                        alt="Doctor handwritten clinical note enlarged"
+                        className="mt-2 w-full rounded-[6px] border border-[#CBD5E1] bg-white object-contain"
+                      />
+                    </details>
+                  </div>
+                )}
+              </>
+            );
+          })()}
 
           {/* Official Sign-Off Footer */}
           <footer className="mx-4 sm:mx-8 mt-6 mb-6 pt-4 border-t border-[#CBD5E1] flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-xs text-[#64748B]">
@@ -570,20 +697,26 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
   const attentionCount = reports.filter(r => getReportHealthMeta(r).category === 'attention').length;
   const normalCount = reports.length - attentionCount;
 
-  const filteredReports = reports.filter(r => {
-    const meta = getReportHealthMeta(r);
-    if (filter === 'attention' && meta.category !== 'attention') return false;
-    if (filter === 'normal' && meta.category !== 'normal') return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      return (
-        r.testName.toLowerCase().includes(q) ||
-        r.summary.toLowerCase().includes(q) ||
-        r.metrics.some(m => m.label.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
+  const filteredReports = reports
+    .filter(r => {
+      const meta = getReportHealthMeta(r);
+      if (filter === 'attention' && meta.category !== 'attention') return false;
+      if (filter === 'normal' && meta.category !== 'normal') return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          r.testName.toLowerCase().includes(q) ||
+          r.summary.toLowerCase().includes(q) ||
+          r.metrics.some(m => m.label.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const aFinal = a.testId === 'final-lab-report' ? 0 : 1;
+      const bFinal = b.testId === 'final-lab-report' ? 0 : 1;
+      return aFinal - bFinal;
+    });
 
   return (
     <div className="space-y-5">
@@ -714,6 +847,21 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
                     <h3 className="font-semibold text-[15px] text-[#0F172A]">
                       {report.testName}
                     </h3>
+                    {report.testId === 'final-lab-report' && (
+                      <span className="inline-flex items-center rounded-full bg-[#E6F4F4] border border-[#087C80]/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#087C80]">
+                        {language === 'hi' ? 'अंतिम रिपोर्ट · फॉलो-अप' : 'Final Lab Report · Follow-Up'}
+                      </span>
+                    )}
+                    {report.followUpDate && (
+                      <span className="inline-flex items-center rounded-full bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-semibold text-[#334155] tabular-nums">
+                        {language === 'hi' ? 'फॉलो-अप:' : 'Follow-Up:'} {report.followUpDate}
+                      </span>
+                    )}
+                    {report.handwrittenImage && (
+                      <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                        {language === 'hi' ? 'हस्तलिखित फोटो' : 'Handwritten Note Photo'}
+                      </span>
+                    )}
                     <span
                       className={`px-2 py-0.5 rounded-[6px] text-[10px] font-semibold border ${meta.badgeClass}`}
                     >

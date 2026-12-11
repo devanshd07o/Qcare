@@ -1450,4 +1450,60 @@ describe('Patient Portal Live Queue Telemetry & Manual Room Switch', () => {
     expect(getHospitalState().currentHospital.code).toBe('APOLLO-02');
     expect(getHospitalState().selectedPatientId).toBe(apolloPat.id);
   });
+
+  it('publishes Final Lab Report with followUpDate, handwrittenImage, and idempotent updates on doctor sign-off', () => {
+    resetToCleanSlateAction();
+    loginDoctorAction('Dr. Ananya Sen', 'Cardiology', 'Chamber 204', '', '', '1234', 'MAX-01');
+
+    const pat = registerPublicPatientAction({
+      hospitalCode: 'MAX-01',
+      name: 'Final Report Patient',
+      email: 'final.patient@example.com',
+      contact: '9812345678',
+      age: 44,
+      gender: 'Female',
+      chiefComplaint: 'Chest discomfort',
+    });
+
+    const sampleImg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+    const rx = issuePrescriptionAction(
+      pat.id,
+      [{ drugName: 'Atorvastatin 10mg', genericName: 'Atorvastatin', dose: '10mg', frequency: 'Once at night', duration: '30 days', route: 'Oral' }],
+      'Take after dinner',
+      'Dyslipidemia',
+      '2026-12-20',
+      sampleImg
+    );
+    expect(rx?.handwrittenImage).toBe(sampleImg);
+
+    verifyAndDischargePatientAction(pat.id, 'Repeat lipid profile on follow-up.', {
+      publishFinalReport: true,
+      followUpDate: '2026-12-20',
+      handwrittenImage: sampleImg,
+      allowFollowUpUpdate: true,
+    });
+
+    let reports = getHospitalState().clinicalReports.filter(r => r.patientId === pat.id);
+    const finalRep = reports.find(r => r.testId === 'final-lab-report');
+    expect(finalRep).toBeTruthy();
+    expect(finalRep?.id).toBe(`rep-final-${pat.id}`);
+    expect(finalRep?.testName).toBe('Final Lab Report');
+    expect(finalRep?.followUpDate).toBe('2026-12-20');
+    expect(finalRep?.handwrittenImage).toBe(sampleImg);
+    expect(finalRep?.metrics.some(m => m.label === 'Prescribed Medicines' && m.value.includes('Atorvastatin 10mg'))).toBe(true);
+
+    // Second follow-up update with allowFollowUpUpdate refreshes the same Final Lab Report cleanly
+    verifyAndDischargePatientAction(pat.id, 'Updated diet and follow-up date.', {
+      publishFinalReport: true,
+      followUpDate: '2026-12-28',
+      handwrittenImage: sampleImg,
+      allowFollowUpUpdate: true,
+    });
+
+    reports = getHospitalState().clinicalReports.filter(
+      r => r.patientId === pat.id && r.testId === 'final-lab-report'
+    );
+    expect(reports).toHaveLength(1);
+    expect(reports[0].followUpDate).toBe('2026-12-28');
+  });
 });

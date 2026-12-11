@@ -227,6 +227,7 @@ export function syncPrescriptionCreate(rx: Prescription, onError?: (m: string) =
       diagnosis: rx.diagnosis,
       clinicalNotes: rx.clinicalNotes,
       followUpDate: rx.followUpDate,
+      handwrittenImage: rx.handwrittenImage,
       medications: rx.medications.map(m => ({
         id: m.id,
         drugName: m.drugName,
@@ -246,12 +247,22 @@ export function syncDischargePatient(
   patientId: string,
   doctorNotes: string,
   doctorSignature: string,
-  onError?: (m: string) => void
+  onError?: (m: string) => void,
+  options?: {
+    followUpDate?: string;
+    handwrittenImage?: string;
+    medicationsSummary?: string;
+    publishFinalReport?: boolean;
+  }
 ): void {
   enqueueBackendSync(async () => {
     await workspaceApi.dischargePatient(patientId, {
       doctorNotes,
       doctorSignature,
+      followUpDate: options?.followUpDate || '',
+      handwrittenImage: options?.handwrittenImage || '',
+      medicationsSummary: options?.medicationsSummary || '',
+      publishFinalReport: Boolean(options?.publishFinalReport),
     });
   }, onError);
 }

@@ -56,6 +56,8 @@ export interface ClinicalReport {
   isCritical?: boolean;
   doctorNotes?: string;
   doctorSignature?: string;
+  handwrittenImage?: string;
+  followUpDate?: string;
 }
 
 export interface DepartmentLocation {
@@ -316,6 +318,7 @@ export interface Prescription {
   clinicalNotes?: string;
   diagnosis?: string;
   followUpDate?: string;
+  handwrittenImage?: string;
   status: 'active' | 'partially_dispensed' | 'fully_dispensed' | 'expired';
   dispensedAt?: string;
   dispensedBy?: string;

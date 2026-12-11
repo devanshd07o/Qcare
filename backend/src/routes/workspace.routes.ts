@@ -125,6 +125,7 @@ function serializePatientRecord(
     technicianNotes: r.technicianNotes || undefined,
     doctorNotes: r.doctorNotes || undefined,
     doctorSignature: r.doctorSignature || undefined,
+    handwrittenImage: r.handwrittenImage || undefined,
     isCritical: Boolean(r.isCritical),
   }));
 
@@ -142,6 +143,7 @@ function serializePatientRecord(
     diagnosis: rx.diagnosis || '',
     clinicalNotes: rx.clinicalNotes || '',
     followUpDate: rx.followUpDate || '',
+    handwrittenImage: rx.handwrittenImage || undefined,
     status: rx.status,
     dispensedAt: rx.dispensedAt ? new Date(rx.dispensedAt).toISOString() : undefined,
     dispensedBy: rx.dispensedBy || undefined,
@@ -594,13 +596,28 @@ router.put('/patients/:patientId/visit', requireAuth, requireRole('doctor', 'adm
   res.json(serializePatientRecord(refreshed, byId, hospital.code));
 });
 
+const optionalHandwrittenImageSchema = z
+  .string()
+  .max(600_000)
+  .refine(
+    (val) => !val || /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val),
+    'Invalid image attachment'
+  )
+  .optional()
+  .default('');
+
 const dischargeSchema = z.object({
   doctorNotes: z.string().optional().default(''),
   doctorSignature: z.string().optional().default(''),
+  followUpDate: z.string().max(40).optional().default(''),
+  handwrittenImage: optionalHandwrittenImageSchema,
+  medicationsSummary: z.string().max(2000).optional().default(''),
+  publishFinalReport: z.boolean().optional().default(false),
   prescription: z.object({
     diagnosis: z.string().optional().default(''),
     clinicalNotes: z.string().optional().default(''),
     followUpDate: z.string().optional().default(''),
+    handwrittenImage: optionalHandwrittenImageSchema,
     medications: z.array(z.object({
       drugName: z.string().min(1),
       genericName: z.string().optional().default(''),
@@ -614,7 +631,7 @@ const dischargeSchema = z.object({
   }).optional(),
 });
 
-// POST /api/workspace/patients/:patientId/discharge — verify reports, close queue, optional Rx
+// POST /api/workspace/patients/:patientId/discharge — verify reports, close queue, optional Rx + Final Lab Report
 router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor'), async (req: AuthRequest, res: Response): Promise<void> => {
   const patientId = String(req.params['patientId'] ?? '');
   const parsed = dischargeSchema.safeParse(req.body);
@@ -628,15 +645,25 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
   if (!patient) { res.status(404).json({ error: 'Patient not found' }); return; }
 
   const doctor = await prisma.user.findUnique({ where: { id: req.userId! }, select: { name: true } });
-  const { doctorNotes, doctorSignature, prescription } = parsed.data;
+  const {
+    doctorNotes,
+    doctorSignature,
+    followUpDate,
+    handwrittenImage,
+    medicationsSummary,
+    publishFinalReport,
+    prescription,
+  } = parsed.data;
+  const resolvedDoctorName = doctorSignature || doctor?.name || patient.prescribedDoctorName || 'Attending Physician';
 
-  const createdRx = await prisma.$transaction(async tx => {
+  const { createdRx, createdFinalReport } = await prisma.$transaction(async tx => {
+    let newlyCreatedFinalReport = null;
     await tx.labReport.updateMany({
       where: { patientId, hospitalId, status: { not: 'verified_by_doctor' } },
       data: {
         status: 'verified_by_doctor',
         doctorNotes: doctorNotes || undefined,
-        doctorSignature: doctorSignature || doctor?.name || '',
+        doctorSignature: resolvedDoctorName,
       },
     });
 
@@ -655,8 +682,9 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
       },
     });
 
+    let newlyCreatedRx = null;
     if (prescription && prescription.medications.length > 0) {
-      const rx = await tx.prescription.create({
+      newlyCreatedRx = await tx.prescription.create({
         data: {
           id: generatePrescriptionId(),
           patientId,
@@ -664,7 +692,8 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
           hospitalId,
           diagnosis: prescription.diagnosis,
           clinicalNotes: prescription.clinicalNotes,
-          followUpDate: prescription.followUpDate,
+          followUpDate: prescription.followUpDate || followUpDate,
+          handwrittenImage: prescription.handwrittenImage || handwrittenImage || '',
           validUntil: addDays(new Date(), 30),
           medications: {
             create: prescription.medications.map(m => ({
@@ -681,12 +710,138 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
         },
         include: { medications: true },
       });
-      return rx;
+    } else if (handwrittenImage || followUpDate) {
+      const latestRx = await tx.prescription.findFirst({
+        where: { patientId, hospitalId },
+        orderBy: { issuedAt: 'desc' },
+      });
+      if (latestRx) {
+        await tx.prescription.update({
+          where: { id: latestRx.id },
+          data: {
+            ...(followUpDate ? { followUpDate } : {}),
+            ...(handwrittenImage ? { handwrittenImage } : {}),
+          },
+        });
+      }
     }
-    return null;
+
+    if (publishFinalReport) {
+      const existingReports = await tx.labReport.findMany({
+        where: { patientId, hospitalId, NOT: { testId: 'final-lab-report' } },
+        include: { metrics: true },
+      });
+      const existingRxList = await tx.prescription.findMany({
+        where: { patientId, hospitalId },
+        include: { medications: true },
+        orderBy: { issuedAt: 'desc' },
+      });
+      const resolvedMedSummary =
+        medicationsSummary ||
+        existingRxList
+          .flatMap(r => r.medications.map(m => `${m.drugName} (${m.dose}, ${m.frequency} × ${m.duration})`))
+          .join('; ') ||
+        'No medicines prescribed';
+      const hasCriticalFinding = existingReports.some(r => r.isCritical || r.metrics.some(m => m.flag === 'critical'));
+      const followUpLabel = followUpDate || existingRxList[0]?.followUpDate || 'As advised by doctor';
+      const finalSummary = [
+        doctorNotes || patient.notes || 'Clinical consultation and diagnostic review completed.',
+        followUpLabel && followUpLabel !== 'As advised by doctor' ? `Follow-up: ${followUpLabel}` : '',
+        resolvedMedSummary !== 'No medicines prescribed' ? `Medicines: ${resolvedMedSummary}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      newlyCreatedFinalReport = await tx.labReport.upsert({
+        where: { id: `rep-final-${patientId}` },
+        update: {
+          status: 'verified_by_doctor',
+          summary: finalSummary,
+          doctorNotes: doctorNotes || patient.notes || 'All lab findings reviewed & signed off.',
+          doctorSignature: resolvedDoctorName,
+          technicianName: resolvedDoctorName,
+          technicianNotes: followUpLabel ? `Next Follow-Up: ${followUpLabel}` : '',
+          ...(handwrittenImage ? { handwrittenImage } : {}),
+          isCritical: hasCriticalFinding,
+          metrics: {
+            deleteMany: {},
+            create: [
+              {
+                label: 'Diagnostic Reports Reviewed',
+                value: `${existingReports.length}`,
+                unit: 'report(s)',
+                normalRange: 'Doctor Reviewed',
+                flag: hasCriticalFinding ? 'high' : 'normal',
+              },
+              {
+                label: 'Follow-Up Visit',
+                value: followUpLabel,
+                unit: '',
+                normalRange: 'OPD Schedule',
+                flag: 'normal',
+              },
+              {
+                label: 'Prescribed Medicines',
+                value: resolvedMedSummary.slice(0, 180),
+                unit: '',
+                normalRange: 'Hospital Medical / Outside Pharmacy',
+                flag: 'normal',
+              },
+            ],
+          },
+        },
+        create: {
+          id: `rep-final-${patientId}`,
+          patientId,
+          hospitalId,
+          testId: 'final-lab-report',
+          testName: 'Final Lab Report',
+          technicalName: 'Doctor Follow-Up Summary & Prescribed Medicines',
+          departmentId: 'dept-opd',
+          counterId: 'opd-final',
+          roomNo: patient.prescribedDoctorRoom || 'OPD Consultation',
+          technicianName: resolvedDoctorName,
+          status: 'verified_by_doctor',
+          summary: finalSummary,
+          isCritical: hasCriticalFinding,
+          doctorNotes: doctorNotes || patient.notes || 'All lab findings reviewed & signed off.',
+          doctorSignature: resolvedDoctorName,
+          technicianNotes: followUpLabel ? `Next Follow-Up: ${followUpLabel}` : '',
+          handwrittenImage: handwrittenImage || '',
+          metrics: {
+            create: [
+              {
+                label: 'Diagnostic Reports Reviewed',
+                value: `${existingReports.length}`,
+                unit: 'report(s)',
+                normalRange: 'Doctor Reviewed',
+                flag: hasCriticalFinding ? 'high' : 'normal',
+              },
+              {
+                label: 'Follow-Up Visit',
+                value: followUpLabel,
+                unit: '',
+                normalRange: 'OPD Schedule',
+                flag: 'normal',
+              },
+              {
+                label: 'Prescribed Medicines',
+                value: resolvedMedSummary.slice(0, 180),
+                unit: '',
+                normalRange: 'Hospital Medical / Outside Pharmacy',
+                flag: 'normal',
+              },
+            ],
+          },
+        },
+        include: { metrics: true },
+      });
+    }
+
+    return { createdRx: newlyCreatedRx, createdFinalReport: newlyCreatedFinalReport };
   });
 
-  res.json({ discharged: true, prescription: createdRx });
+  res.json({ discharged: true, prescription: createdRx, finalReport: createdFinalReport });
 });
 
 // PATCH /api/workspace/tokens/:tokenId — call / hold / recall / skip token

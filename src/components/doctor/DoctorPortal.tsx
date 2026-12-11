@@ -802,12 +802,29 @@ export const DoctorPortal: React.FC = () => {
   const handleVerifyAndDischargeWithRx = (
     patientId: string,
     notes: string,
-    medications: MedicationItem[] = []
+    medications: MedicationItem[] = [],
+    options?: {
+      followUpDate?: string;
+      handwrittenImage?: string;
+      allowFollowUpUpdate?: boolean;
+    }
   ) => {
     if (medications.length > 0) {
-      issuePrescription(patientId, medications, notes);
+      issuePrescription(
+        patientId,
+        medications,
+        notes,
+        undefined,
+        options?.followUpDate,
+        options?.handwrittenImage
+      );
     }
-    verifyAndDischargePatient(patientId, notes);
+    verifyAndDischargePatient(patientId, notes, {
+      publishFinalReport: true,
+      followUpDate: options?.followUpDate,
+      handwrittenImage: options?.handwrittenImage,
+      allowFollowUpUpdate: options?.allowFollowUpUpdate,
+    });
     setDoctorConclusionNotes('');
   };
 

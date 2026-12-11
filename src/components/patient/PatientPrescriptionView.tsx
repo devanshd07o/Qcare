@@ -45,7 +45,7 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
   patient,
   onShowHealthCard
 }) => {
-  const { currentHospital, prescriptions, dispenseRecords, language } = useHospitalStore();
+  const { currentHospital, prescriptions, clinicalReports, dispenseRecords, language } = useHospitalStore();
   const [showChemistQR, setShowChemistQR] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [selectedRxId, setSelectedRxId] = useState<string | null>(null);
@@ -355,6 +355,111 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
           ))}
         </div>
       </div>
+
+      {(() => {
+        const matchedFinalReport = clinicalReports.find(
+          r =>
+            r.testId === 'final-lab-report' &&
+            (r.patientId === primaryRx.patientId ||
+              r.patientUhid.toUpperCase() === primaryRx.patientUhid.toUpperCase()) &&
+            (r.hospitalId
+              ? r.hospitalId === currentHospital.id
+              : !r.hospitalCode || r.hospitalCode.toUpperCase() === currentHospital.code.toUpperCase())
+        );
+        const effectiveFollowUp = primaryRx.followUpDate || matchedFinalReport?.followUpDate;
+        const rawPhoto = primaryRx.handwrittenImage || matchedFinalReport?.handwrittenImage || '';
+        const validHandwrittenPhoto = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(
+          rawPhoto.trim()
+        )
+          ? rawPhoto.trim()
+          : '';
+
+        return (
+          <div className="space-y-4">
+            {/* Patient Choice: Hospital Medical Store OR Outside Pharmacy */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {language === 'hi'
+                      ? 'दवा कहाँ से लें — आपकी पसंद'
+                      : 'Where to Collect Medicines — Your Choice'}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 max-w-prose">
+                    {language === 'hi'
+                      ? 'ये दवाइयाँ सीधे इसी अस्पताल के मेडिकल स्टोर पर पहुँच चुकी हैं, या आप प्रिंट लेकर बाहर से भी ले सकते हैं।'
+                      : 'Synced automatically to this hospital Medical Store, or print this prescription for any outside pharmacy.'}
+                  </p>
+                </div>
+                {effectiveFollowUp && (
+                  <span className="inline-flex items-center self-start rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-bold text-teal-800 tabular-nums shrink-0">
+                    {language === 'hi' ? 'अगली विज़िट:' : 'Follow-Up:'} {effectiveFollowUp}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-1">
+                  <div className="font-bold text-teal-900">
+                    {language === 'hi'
+                      ? `1. ${currentHospital.shortName || currentHospital.name} मेडिकल स्टोर`
+                      : `1. ${currentHospital.shortName || currentHospital.name} Medical Store`}
+                  </div>
+                  <p className="text-teal-800/90 leading-relaxed">
+                    {language === 'hi'
+                      ? 'फार्मेसी काउंटर पर सिर्फ अपना QR या UHID दिखाएँ — दवाइयाँ और डॉक्टर की रिपोर्ट पहले से मौजूद हैं।'
+                      : 'Show your QR code or UHID at the hospital pharmacy counter — medicines & reports are already synced.'}
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="font-bold text-slate-900">
+                      {language === 'hi' ? '2. कोई भी बाहरी मेडिकल स्टोर' : '2. Any Outside Pharmacy'}
+                    </div>
+                    <p className="text-slate-600 leading-relaxed">
+                      {language === 'hi'
+                        ? 'अपनी सुविधा के अनुसार कहीं से भी दवा लेने के लिए पर्ची प्रिंट या सेव करें।'
+                        : 'Print or save this verified prescription to buy from any pharmacy outside.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="min-h-[44px] w-full sm:w-auto px-3.5 py-2 rounded-lg bg-white border border-slate-300 text-slate-800 font-bold hover:bg-slate-100 transition-transform active:scale-[0.99] text-xs"
+                  >
+                    {language === 'hi' ? 'पर्ची प्रिंट / PDF सेव करें' : 'Print / Save Rx'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {validHandwrittenPhoto && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {language === 'hi'
+                      ? 'डॉक्टर की हस्तलिखित पर्ची / नोट फोटो'
+                      : 'Doctor Handwritten Rx / Note Photo'}
+                  </h3>
+                  <a
+                    href={validHandwrittenPhoto}
+                    download={`${primaryRx.patientUhid || 'patient'}-handwritten-rx.jpg`}
+                    className="text-xs font-bold text-teal-700 hover:underline"
+                  >
+                    {language === 'hi' ? 'फोटो डाउनलोड करें' : 'Download Photo'}
+                  </a>
+                </div>
+                <img
+                  src={validHandwrittenPhoto}
+                  alt="Doctor handwritten prescription sheet"
+                  className="max-h-72 w-auto rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                />
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Pharmacy Dispense History */}
       {rxDispenses.length > 0 && (

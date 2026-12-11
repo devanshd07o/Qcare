@@ -18,6 +18,7 @@ import {
 } from '../../engine/doctorReportsHelper';
 import type { MedicationItem } from '../../types';
 import { PrescriptionComposer } from './PrescriptionComposer';
+import { HandwrittenReportUploader } from './HandwrittenReportUploader';
 import { AnimatedGroup } from '../ui/animated-group';
 import { ClinicalCallout } from '../ui/clinical-callout';
 import { LabRangeMeter, MetricStatusIndicator } from '../ui/clinical-status';
@@ -32,7 +33,12 @@ interface DoctorReportsViewProps {
   selectedPatientId: string | null;
   onSelectPatientId: (id: string) => void;
   onVerifySingleReport: (reportId: string, notes?: string) => void;
-  onVerifyAndDischarge: (patientId: string, notes: string, medications?: MedicationItem[]) => void;
+  onVerifyAndDischarge: (
+    patientId: string,
+    notes: string,
+    medications?: MedicationItem[],
+    options?: { followUpDate?: string; handwrittenImage?: string; allowFollowUpUpdate?: boolean }
+  ) => void;
   onSwitchToWalkin: () => void;
 }
 
@@ -66,6 +72,9 @@ export const DoctorReportsView: React.FC<DoctorReportsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [doctorNotesInput, setDoctorNotesInput] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [handwrittenImage, setHandwrittenImage] = useState('');
+  const [editCompletedFollowUp, setEditCompletedFollowUp] = useState(false);
   const [medications, setMedications] = useState<MedicationItem[]>([]);
   const [isSubmittingSignoff, setIsSubmittingSignoff] = useState(false);
 
@@ -86,6 +95,10 @@ export const DoctorReportsView: React.FC<DoctorReportsViewProps> = ({
 
   useEffect(() => {
     setDoctorNotesInput(selectedEntry?.patientNotes || '');
+    const existingFinal = selectedEntry?.reports.find(r => r.testId === 'final-lab-report');
+    setFollowUpDate(existingFinal?.followUpDate || '');
+    setHandwrittenImage(existingFinal?.handwrittenImage || '');
+    setEditCompletedFollowUp(false);
     setMedications([]);
     setIsSubmittingSignoff(false);
   }, [selectedEntry?.patientId]);
@@ -630,20 +643,19 @@ SIGNATORY: ${r.doctorSignature || entry.prescribedDoctorName}
                 })
               )}
 
-              {/* 3. DEDICATED CONSULTATION SIGN-OFF CARD */}
+              {/* 3. DEDICATED MEDICINES, FOLLOW-UP & FINAL LAB REPORT SIGN-OFF CARD */}
               {selectedEntry.isLivePatient &&
-                selectedEntry.reports.length > 0 &&
-                selectedEntry.doctorReviewStatus !== 'completed' && (
+                (selectedEntry.doctorReviewStatus !== 'completed' || editCompletedFollowUp) && (
                   <MagicCard gradientSize={240}>
-                    <div className="px-4 sm:px-6 py-4 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-3">
+                    <div className="px-4 sm:px-6 py-4 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
                       <label
                         htmlFor="reports-doctor-disposition"
                         className="text-[15px] font-semibold text-[#0F172A] leading-[1.3]"
                       >
-                        Consultation impression
+                        Doctor Follow-Up, Medicines &amp; Final Lab Report
                       </label>
                       <span className="text-[12px] text-[#64748B]">
-                        Diagnosis &amp; sign-off
+                        Publishes to Patient Final Lab Report &amp; Hospital Medical Store
                       </span>
                     </div>
                     <div className="p-4 sm:p-6 space-y-4">
@@ -652,15 +664,34 @@ SIGNATORY: ${r.doctorSignature || entry.prescribedDoctorName}
                         rows={3}
                         value={doctorNotesInput}
                         onChange={e => setDoctorNotesInput(e.target.value)}
-                        placeholder="Document diagnosis, treatment plan & follow-up advice..."
+                        placeholder="Document final clinical diagnosis, treatment advice & follow-up instructions..."
                       />
+
+                      <HandwrittenReportUploader
+                        followUpDate={followUpDate}
+                        onChangeFollowUpDate={setFollowUpDate}
+                        handwrittenImage={handwrittenImage}
+                        onChangeHandwrittenImage={setHandwrittenImage}
+                        disabled={isSubmittingSignoff}
+                      />
+
                       <PrescriptionComposer
                         key={selectedEntry.patientId}
                         medications={medications}
                         onChange={setMedications}
                         disabled={isSubmittingSignoff}
                       />
-                      <div className="flex justify-end">
+
+                      <div className="flex flex-wrap items-center justify-end gap-2.5">
+                        {selectedEntry.doctorReviewStatus === 'completed' && (
+                          <button
+                            type="button"
+                            onClick={() => setEditCompletedFollowUp(false)}
+                            className="h-10 px-4 rounded-[8px] border border-[#CBD5E1] bg-white hover:bg-[#F8FAFC] text-[#475569] text-[13px] font-medium cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isSubmittingSignoff}
@@ -670,19 +701,46 @@ SIGNATORY: ${r.doctorSignature || entry.prescribedDoctorName}
                             onVerifyAndDischarge(
                               selectedEntry.patientId,
                               doctorNotesInput,
-                              medications
+                              medications,
+                              {
+                                followUpDate: followUpDate.trim() || undefined,
+                                handwrittenImage: handwrittenImage || undefined,
+                                allowFollowUpUpdate: selectedEntry.doctorReviewStatus === 'completed',
+                              }
                             );
                             setMedications([]);
+                            setEditCompletedFollowUp(false);
                             setTimeout(() => setIsSubmittingSignoff(false), 300);
                           }}
                           className="h-10 px-5 qc-primary-cta text-white text-[13px] font-medium rounded-[8px] cursor-pointer inline-flex items-center gap-2 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <FileCheck className="w-4 h-4 shrink-0" strokeWidth={1.75} />
-                          <span>Verify All & Complete</span>
+                          <span>
+                            {selectedEntry.doctorReviewStatus === 'completed'
+                              ? 'Update Final Lab Report & Medicines'
+                              : 'Publish Final Lab Report & Complete'}
+                          </span>
                         </button>
                       </div>
                     </div>
                   </MagicCard>
+                )}
+
+              {selectedEntry.isLivePatient &&
+                selectedEntry.doctorReviewStatus === 'completed' &&
+                !editCompletedFollowUp && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-[10px] border border-[#A7F3D0] bg-[#ECFDF5]/60">
+                    <div className="text-[12.5px] text-[#065F46]">
+                      <strong>Final Lab Report &amp; Consultation Published</strong> — visible to the patient and synced with hospital medical store.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditCompletedFollowUp(true)}
+                      className="h-9 px-3.5 rounded-[8px] border border-[#087C80] bg-white hover:bg-[#087C80] text-[#087C80] hover:text-white text-[12px] font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      Add Follow-Up / Medicines / Photo
+                    </button>
+                  </div>
                 )}
             </AnimatedGroup>
           )}

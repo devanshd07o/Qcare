@@ -18,12 +18,22 @@ const medicationSchema = z.object({
   quantity: z.string().optional(),
 });
 
+const optionalImageDataUrlSchema = z
+  .string()
+  .max(600_000)
+  .refine(
+    (val) => !val || /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val),
+    'Invalid handwritten attachment image format'
+  )
+  .optional();
+
 const createPrescriptionSchema = z.object({
   id: z.string().min(3).max(64).optional(),
   patientId: z.string().min(1),
   diagnosis: z.string().optional(),
   clinicalNotes: z.string().optional(),
   followUpDate: z.string().optional(),
+  handwrittenImage: optionalImageDataUrlSchema,
   validDays: z.number().int().min(1).max(365).optional().default(30),
   medications: z.array(medicationSchema).min(1),
 });
@@ -36,7 +46,7 @@ router.post('/', requireAuth, requireRole('doctor'), async (req: AuthRequest, re
     return;
   }
 
-  const { id: requestedId, patientId, diagnosis, clinicalNotes, followUpDate, validDays, medications } = result.data;
+  const { id: requestedId, patientId, diagnosis, clinicalNotes, followUpDate, handwrittenImage, validDays, medications } = result.data;
 
   const patient = await prisma.patient.findFirst({
     where: { id: patientId, hospitalId: req.hospitalId },
@@ -63,6 +73,7 @@ router.post('/', requireAuth, requireRole('doctor'), async (req: AuthRequest, re
       diagnosis: diagnosis ?? '',
       clinicalNotes: clinicalNotes ?? '',
       followUpDate: followUpDate ?? '',
+      handwrittenImage: handwrittenImage ?? '',
       validUntil,
       medications: {
         create: medications.map((med) => ({

@@ -13,14 +13,16 @@ import {
   ApiPatientSummary,
   ApiPrescription,
   ApiMedication,
-  ApiDispenseRecord
+  ApiDispenseRecord,
+  ApiLabReport
 } from '../../api/client';
 import {
   useHospitalStore,
   belongsToHospital,
   hydrateHospitalWorkspaceAction
 } from '../../store/useHospitalStore';
-import { Patient, Prescription } from '../../types';
+import { ClinicalReport, Patient, Prescription } from '../../types';
+import { sanitizeClinicalImageUrl } from '../../utils/clinicalImageUpload';
 import { useGlobalShortcuts, isEditableEventTarget } from '../../utils/keyboardShortcuts';
 
 interface PharmacyPortalProps {
@@ -54,6 +56,7 @@ function toApiPrescription(rx: Prescription): ApiPrescription {
     diagnosis: rx.diagnosis || '',
     clinicalNotes: rx.clinicalNotes || '',
     followUpDate: rx.followUpDate || '',
+    handwrittenImage: rx.handwrittenImage || '',
     status: rx.status,
     issuedAt: rx.issuedAt,
     validUntil: rx.validUntil || rx.issuedAt,
@@ -97,6 +100,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
     currentUser,
     patients: storePatients,
     prescriptions: storePrescriptions,
+    clinicalReports: storeReports,
     dispenseRecords: storeDispenseRecords,
     dispenseMedications,
     sidebarExpanded,
@@ -119,6 +123,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
   // Backend-mode state (when getAccessToken() is active)
   const [apiPatient, setApiPatient] = useState<ApiPatientSummary | null>(null);
   const [apiPrescriptions, setApiPrescriptions] = useState<ApiPrescription[]>([]);
+  const [apiReports, setApiReports] = useState<ApiLabReport[]>([]);
   const [apiDispenses, setApiDispenses] = useState<ApiDispenseRecord[]>([]);
 
   // Store-mode active patient key (stays reactive as store mutates)
@@ -158,6 +163,11 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
   const hospitalScopedDispenses = useMemo(
     () => storeDispenseRecords.filter(d => belongsToHospital(d, currentHospital)),
     [storeDispenseRecords, currentHospital]
+  );
+
+  const hospitalScopedReports = useMemo(
+    () => storeReports.filter(r => belongsToHospital(r, currentHospital)),
+    [storeReports, currentHospital]
   );
 
   // Quick-select roster of patients with prescriptions
@@ -249,6 +259,51 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
 
   const selectedRx = activePrescriptions.find(p => p.id === selectedRxId) ?? activePrescriptions[0] ?? null;
 
+  const activePatientReports = useMemo(() => {
+    const rawList: Array<ApiLabReport | ClinicalReport> =
+      dataSource === 'backend'
+        ? apiReports
+        : !activePatient
+          ? []
+          : hospitalScopedReports.filter(
+              r =>
+                r.patientId === activePatient.id ||
+                r.patientUhid.toUpperCase() === activePatient.uhid.toUpperCase()
+            );
+
+    return rawList
+      .map(r => {
+        const rawMetrics = 'metrics' in r && Array.isArray(r.metrics) ? r.metrics : [];
+        const rawTime =
+          'timestamp' in r && typeof r.timestamp === 'string' && r.timestamp
+            ? r.timestamp
+            : 'createdAt' in r && typeof (r as { createdAt?: string }).createdAt === 'string'
+              ? new Date((r as { createdAt: string }).createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '';
+        const derivedFollowUp =
+          r.followUpDate ||
+          (typeof r.technicianNotes === 'string' && r.technicianNotes.startsWith('Next Follow-Up: ')
+            ? r.technicianNotes.replace('Next Follow-Up: ', '').trim()
+            : '');
+        return {
+          id: r.id,
+          testId: r.testId,
+          testName: r.testName,
+          status: r.status,
+          summary: r.summary || '',
+          doctorNotes: r.doctorNotes || '',
+          followUpDate: derivedFollowUp,
+          handwrittenImage: sanitizeClinicalImageUrl(r.handwrittenImage),
+          timestamp: rawTime,
+          metrics: rawMetrics,
+        };
+      })
+      .sort((a, b) => (a.testId === 'final-lab-report' ? 0 : 1) - (b.testId === 'final-lab-report' ? 0 : 1));
+  }, [dataSource, apiReports, activePatient, hospitalScopedReports]);
+
   function openStorePatient(patientId: string, preferredRxId?: string) {
     const rxs = hospitalScopedPrescriptions.filter(rx => rx.patientId === patientId);
     setDataSource('store');
@@ -273,6 +328,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
         setDataSource('backend');
         setApiPatient(data.patient);
         setApiPrescriptions(data.prescriptions);
+        setApiReports(data.reports || []);
         setSelectedRxId(data.prescriptions[0]?.id ?? null);
         setSelectedMedIds(new Set());
         setDispensedSuccess(false);
@@ -351,6 +407,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
         setDispensedSuccess(true);
         const refreshed = await pharmacyApi.scanQR(extractScanQuery(qrInput) || activePatient?.qrSessionId || '');
         setApiPrescriptions(refreshed.prescriptions);
+        setApiReports(refreshed.reports || []);
         const updRx = refreshed.prescriptions.find(p => p.id === selectedRx.id);
         if (updRx) setSelectedRxId(updRx.id);
         if (activePatient) {
@@ -394,6 +451,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
     setQrInput('');
     setApiPatient(null);
     setApiPrescriptions([]);
+    setApiReports([]);
     setApiDispenses([]);
     setStorePatientId(null);
     setSelectedRxId(null);
@@ -732,6 +790,11 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
                           <span className="flex items-center gap-1"><Stethoscope size={12} /> {selectedRx.doctor?.name}</span>
                           <span className="flex items-center gap-1"><Calendar size={12} /> {new Date(selectedRx.issuedAt).toLocaleDateString()}</span>
                           <span className="flex items-center gap-1"><Clock size={12} /> Valid till {new Date(selectedRx.validUntil).toLocaleDateString()}</span>
+                          {selectedRx.followUpDate && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#E6F4F4] border border-[#087C80]/30 text-[#087C80] font-semibold">
+                              Follow-Up: {selectedRx.followUpDate}
+                            </span>
+                          )}
                         </div>
                       </div>
                       {selectedRx.clinicalNotes && (
@@ -741,6 +804,18 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
                         </div>
                       )}
                     </div>
+                    {sanitizeClinicalImageUrl(selectedRx.handwrittenImage) && (
+                      <div className="rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#102A43] block">
+                          Doctor Handwritten Prescription Photo
+                        </span>
+                        <img
+                          src={sanitizeClinicalImageUrl(selectedRx.handwrittenImage)!}
+                          alt="Doctor handwritten prescription sheet"
+                          className="max-h-56 w-auto rounded-[6px] border border-[#CBD5E1] bg-white object-contain"
+                        />
+                      </div>
+                    )}
 
                     <div>
                       <div className="flex items-center justify-between mb-3">
@@ -860,6 +935,102 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
                   </div>
                 )}
               </>
+            )}
+
+            {/* Scoped Patient Medical Reports, Final Lab Report & Doctor Follow-Up Sheet */}
+            {activePatientReports.length > 0 && (
+              <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0F172A]">
+                      Medical &amp; Lab Reports ({activePatientReports.length})
+                    </h3>
+                    <p className="text-xs text-[#64748B]">
+                      Verified clinical reports &amp; doctor follow-up for {currentHospital.shortName || currentHospital.name}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-[#E6F4F4] text-[#087C80] border border-[#087C80]/25">
+                    {currentHospital.code}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {activePatientReports.map(rep => {
+                    const isFinal = rep.testId === 'final-lab-report';
+                    return (
+                      <div
+                        key={rep.id}
+                        className={`rounded-[8px] border p-4 space-y-2.5 ${
+                          isFinal
+                            ? 'bg-[#F0FDFA] border-[#087C80]/30'
+                            : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-[#0F172A]">{rep.testName}</span>
+                            {isFinal && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#087C80] text-white">
+                                Final Lab Report
+                              </span>
+                            )}
+                            {rep.followUpDate && (
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white border border-[#087C80]/30 text-[#087C80] tabular-nums">
+                                Follow-Up: {rep.followUpDate}
+                              </span>
+                            )}
+                          </div>
+                          {rep.timestamp && (
+                            <span className="text-[11px] text-[#64748B] tabular-nums">
+                              {rep.timestamp}
+                            </span>
+                          )}
+                        </div>
+
+                        {rep.summary && (
+                          <p className="text-xs text-[#334155] leading-relaxed max-w-prose">
+                            {rep.summary}
+                          </p>
+                        )}
+                        {rep.doctorNotes && (
+                          <p className="text-xs font-medium text-[#102A43] border-t border-[#CBD5E1]/60 pt-1.5">
+                            Doctor Follow-Up Advice: {rep.doctorNotes}
+                          </p>
+                        )}
+
+                        {rep.metrics.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
+                            {rep.metrics.slice(0, 6).map((m, idx) => (
+                              <div
+                                key={`${rep.id}-m-${idx}`}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-white border border-[#E2E8F0]"
+                              >
+                                <span className="text-[#475569] truncate">{m.label}</span>
+                                <span className="font-semibold text-[#0F172A] tabular-nums shrink-0">
+                                  {m.value}{m.unit ? ` ${m.unit}` : ''}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {rep.handwrittenImage && (
+                          <div className="pt-2 space-y-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#102A43] block">
+                              Attached Doctor Handwritten Sheet
+                            </span>
+                            <img
+                              src={rep.handwrittenImage}
+                              alt={`${rep.testName} handwritten note`}
+                              className="max-h-56 w-auto rounded-[6px] border border-[#CBD5E1] bg-white object-contain"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         )}

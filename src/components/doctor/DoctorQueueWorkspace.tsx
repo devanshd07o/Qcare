@@ -15,6 +15,7 @@ import {
 import { ClinicalReport, Department, DiagnosticTest, MedicationItem, Patient, QueueToken } from '../../types';
 import { getReadableTestName } from './DoctorDashboardCharts';
 import { PrescriptionComposer } from './PrescriptionComposer';
+import { HandwrittenReportUploader } from './HandwrittenReportUploader';
 import { AnimatedGroup } from '../ui/animated-group';
 import { MetricStatusIndicator } from '../ui/clinical-status';
 import { Input } from '../ui/input';
@@ -51,7 +52,12 @@ interface DoctorQueueWorkspaceProps {
   onOpenPatientView: (patientId: string) => void;
   onEditTests: (p: Patient) => void;
   onSwitchToWalkin: () => void;
-  onVerifyAndDischarge: (patientId: string, notes: string, medications?: MedicationItem[]) => void;
+  onVerifyAndDischarge: (
+    patientId: string,
+    notes: string,
+    medications?: MedicationItem[],
+    options?: { followUpDate?: string; handwrittenImage?: string; allowFollowUpUpdate?: boolean }
+  ) => void;
   onLoadDemoQueue: () => void;
 }
 
@@ -108,10 +114,14 @@ export const DoctorQueueWorkspace: React.FC<DoctorQueueWorkspaceProps> = ({
   onLoadDemoQueue
 }) => {
   const [medications, setMedications] = useState<MedicationItem[]>([]);
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [handwrittenImage, setHandwrittenImage] = useState('');
   const [isSubmittingSignoff, setIsSubmittingSignoff] = useState(false);
 
   useEffect(() => {
     setMedications([]);
+    setFollowUpDate('');
+    setHandwrittenImage('');
     setIsSubmittingSignoff(false);
   }, [selectedPatient?.id, selectedPatient?.doctorReviewStatus]);
 
@@ -806,6 +816,14 @@ export const DoctorQueueWorkspace: React.FC<DoctorQueueWorkspaceProps> = ({
                     placeholder="Diagnosis, prescription & follow-up advice..."
                   />
 
+                  <HandwrittenReportUploader
+                    followUpDate={followUpDate}
+                    onChangeFollowUpDate={setFollowUpDate}
+                    handwrittenImage={handwrittenImage}
+                    onChangeHandwrittenImage={setHandwrittenImage}
+                    disabled={isSubmittingSignoff || selectedPatient.doctorReviewStatus === 'completed'}
+                  />
+
                   <PrescriptionComposer
                     key={selectedPatient.id}
                     medications={medications}
@@ -823,8 +841,13 @@ export const DoctorQueueWorkspace: React.FC<DoctorQueueWorkspaceProps> = ({
                       onClick={() => {
                         if (isSubmittingSignoff || selectedPatient.doctorReviewStatus === 'completed') return;
                         setIsSubmittingSignoff(true);
-                        onVerifyAndDischarge(selectedPatient.id, doctorConclusionNotes, medications);
+                        onVerifyAndDischarge(selectedPatient.id, doctorConclusionNotes, medications, {
+                          followUpDate: followUpDate.trim() || undefined,
+                          handwrittenImage: handwrittenImage || undefined,
+                        });
                         setMedications([]);
+                        setFollowUpDate('');
+                        setHandwrittenImage('');
                         setTimeout(() => setIsSubmittingSignoff(false), 300);
                       }}
                       className="h-10 px-5 qc-primary-cta text-white text-[13px] font-medium rounded-[8px] cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
