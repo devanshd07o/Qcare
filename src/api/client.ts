@@ -125,14 +125,16 @@ export async function apiFetch<T>(
     return apiFetch<T>(path, options, false);
   }
 
+  const contentType = res.headers.get('content-type') ?? '';
+  const isJson = contentType.toLowerCase().includes('application/json');
+
+  if (res.status !== 204 && !isJson) {
+    throw new Error('Backend API unavailable (non-JSON response).');
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as { error?: string };
     throw new Error(body.error ?? `Request failed: ${res.status}`);
-  }
-
-  const contentType = res.headers.get('content-type') ?? '';
-  if (res.status !== 204 && !contentType.toLowerCase().includes('application/json')) {
-    throw new Error('Backend API unavailable (non-JSON response).');
   }
 
   return res.json() as Promise<T>;
