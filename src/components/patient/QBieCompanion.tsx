@@ -54,12 +54,12 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
   });
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Position coordinates of draggable avatar (desktop)
+  // Position coordinates of draggable avatar (desktop) — keep default clearance above bottom-right host/footer badges
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== 'undefined') {
       return {
-        x: Math.max(16, window.innerWidth - 96),
-        y: Math.max(16, window.innerHeight - 120)
+        x: Math.max(16, window.innerWidth - 98),
+        y: Math.max(16, window.innerHeight - 156)
       };
     }
     return { x: 300, y: 500 };
@@ -86,8 +86,8 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
       if (!mobile) {
         if (!hasDraggedRef.current) {
           setPosition({
-            x: Math.max(16, window.innerWidth - 96),
-            y: Math.max(16, window.innerHeight - 120)
+            x: Math.max(16, window.innerWidth - 98),
+            y: Math.max(16, window.innerHeight - 156)
           });
         } else {
           setPosition(prev => ({
@@ -402,8 +402,8 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
           isMobile
             ? {
                 position: 'fixed',
-                right: '12px',
-                bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+                right: '14px',
+                bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
                 zIndex: 45,
                 touchAction: 'manipulation'
               }
@@ -454,18 +454,18 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
         </div>
       </div>
 
-      {/* MOBILE BOTTOM-SHEET DRAWER (< 640px) */}
+      {/* MOBILE FLOATING DIALOG (< 640px) — keeps Send clear of bottom-right host/safe-area bar */}
       {isOpen && isMobile && (
-        <div className="fixed inset-0 z-[60] flex flex-col justify-end">
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end p-2 pb-[74px]">
           {/* Light Daylight Scrim */}
           <div 
             className="fixed inset-0 bg-[#102A43]/[0.18] transition-opacity animate-fadeIn"
             onClick={() => setIsOpen(false)}
           />
           
-          {/* Bottom Sheet Container */}
+          {/* Card Sheet Container */}
           <div 
-            className="relative z-10 w-full bg-white rounded-t-3xl border-t border-slate-200/90 shadow-2xl flex flex-col max-h-[88vh] h-[82vh] overflow-hidden animate-slideUp text-slate-900"
+            className="relative z-10 w-full bg-white rounded-2xl border border-slate-200/90 shadow-2xl flex flex-col max-h-full h-[76vh] overflow-hidden animate-slideUp text-slate-900"
             style={{
               boxShadow: '0 -10px 40px -10px rgba(15, 23, 42, 0.25)'
             }}
