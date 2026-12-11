@@ -2007,7 +2007,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 }
           }
           className={`${
-            qbieCustomPosition ? '' : 'flex bottom-20 right-3 sm:bottom-20 sm:right-5'
+            qbieCustomPosition ? '' : 'flex bottom-24 right-3 sm:bottom-24 sm:right-5'
           } z-40 items-center select-none`}
         >
           {/* Floating Notification Balloon — hidden on small phones so it never occludes carousel content */}
@@ -2108,7 +2108,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           QBIE INTERACTIVE CHAT WINDOW (Open State)
       ========================================== */}
       {showQbieChat && (
-        <div className="fixed inset-x-2 bottom-[74px] top-16 sm:inset-auto sm:bottom-[76px] sm:right-6 sm:w-[380px] sm:h-[490px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-slideUp z-[120]">
+        <div className="fixed inset-x-2 bottom-[90px] top-16 sm:inset-auto sm:bottom-[84px] sm:right-6 sm:w-[380px] sm:h-[490px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-slideUp z-[120]">
             
             {/* Chat Header */}
             <div className="px-4 py-3 bg-gradient-to-r from-teal-800 to-teal-900 text-white flex items-center justify-between shrink-0">

@@ -54,15 +54,15 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
   });
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Position coordinates of draggable avatar (desktop) — keep default clearance above bottom-right host/footer badges
+  // Position coordinates of draggable avatar (desktop) — cleanly elevated above footer/host controls
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
     if (typeof window !== 'undefined') {
       return {
         x: Math.max(16, window.innerWidth - 98),
-        y: Math.max(16, window.innerHeight - 156)
+        y: Math.max(16, window.innerHeight - 178)
       };
     }
-    return { x: 300, y: 500 };
+    return { x: 300, y: 460 };
   });
 
   const [isDragging, setIsDragging] = useState(false);
@@ -87,7 +87,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
         if (!hasDraggedRef.current) {
           setPosition({
             x: Math.max(16, window.innerWidth - 98),
-            y: Math.max(16, window.innerHeight - 156)
+            y: Math.max(16, window.innerHeight - 178)
           });
         } else {
           setPosition(prev => ({
@@ -403,7 +403,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
             ? {
                 position: 'fixed',
                 right: '14px',
-                bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
+                bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))',
                 zIndex: 45,
                 touchAction: 'manipulation'
               }
@@ -703,7 +703,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce" />
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce delay-100" />
                 <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce delay-200" />
-                <span>Q-Bie is thinking with Groq AI...</span>
+                <span>Q-Bie is checking your live queue...</span>
               </div>
             )}
             <div ref={messagesEndRef} />
