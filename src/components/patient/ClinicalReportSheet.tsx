@@ -375,7 +375,7 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
                 Referring Doctor
               </span>
               <span className="font-medium text-[#0F172A] block truncate mt-0.5">
-                {patient?.prescribedDoctorName || 'Attending Physician'}
+                {patient?.prescribedDoctorName || 'Doctor'}
               </span>
             </div>
             <div className="min-w-0">

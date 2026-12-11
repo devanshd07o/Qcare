@@ -101,7 +101,7 @@ export const HowQCareWorksGuide: React.FC = () => {
               </div>
               <h3 className="text-xs font-bold text-slate-900">Automatic Next Hop</h3>
               <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                As soon as a test sample is taken, your digital boarding pass updates automatically to your next room with walking advice.
+                As soon as a test sample is taken, your patient pass updates automatically to your next test room with directions.
               </p>
             </div>
             <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center gap-1 text-[10px] text-purple-700 font-bold">
@@ -118,7 +118,7 @@ export const HowQCareWorksGuide: React.FC = () => {
                 </span>
                 <Stethoscope className="w-4 h-4 text-emerald-600" />
               </div>
-              <h3 className="text-xs font-bold text-slate-900">Final Doctor Sign-Off</h3>
+              <h3 className="text-xs font-bold text-slate-900">Final Doctor Approval</h3>
               <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
                 Once all tests are completed, your reports sync directly to your doctor's screen. Walk back to your doctor for final prescription!
               </p>

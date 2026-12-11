@@ -6,6 +6,7 @@ import {
   registerPublicPatientAction,
 } from '../../store/useHospitalStore';
 import { ContactHospitalModal } from '../public/ContactHospitalModal';
+import { QCareCapsuleSlideButton, QCarePhotoGallery, GalleryFrameItem } from '../public/AnimatedControls';
 import { authenticateStationBackend, fetchHospitalSnapshotFromBackend } from '../../api/syncBridge';
 import { workspaceApi } from '../../api/client';
 import { askQBiePublicAI, getPublicClinicalFallback } from '../../engine/groqService';
@@ -18,8 +19,6 @@ import {
   Eye,
   EyeOff,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Check,
   Sparkles,
   HelpCircle,
@@ -96,37 +95,26 @@ export const QCARE_TICKER_UPDATES: TickerItem[] = [
 // ==========================================
 // Carousel Slides with Real App Modules
 // ==========================================
-interface CarouselSlide {
-  image: string;
-  step: { en: string; hi: string };
-  title: { en: string; hi: string };
-  desc: { en: string; hi: string };
-}
-
-const CAROUSEL_SLIDES: CarouselSlide[] = [
+const LOGIN_GALLERY_FRAMES: GalleryFrameItem[] = [
   {
-    image: '/carousel/carousel_1.jpg',
-    step: { en: 'MODULE 1 · OPD DOCTOR DESK', hi: 'मॉड्यूल 1 · डॉक्टर ओपीडी' },
-    title: { en: 'Prescribe Investigations & Print Pass', hi: 'जांच पर्ची एवं क्यूआर टोकन जनरेशन' },
-    desc: { en: 'Select required lab tests for walk-in patients and generate a thermal QR slip.', hi: 'मरीज के लिए जरूरी टेस्ट चुनें और प्रिंटेड क्यूआर पर्ची निकालें।' }
+    src: '/carousel/carousel_1.jpg',
+    label: { en: '1. OPD Registration & Patient Pass', hi: '1. OPD पंजीकरण और मरीज़ पास' },
+    caption: { en: 'Register at the hospital and receive your patient ID, OPD token and QR pass.', hi: 'अस्पताल में पंजीकरण करें और अपनी ID, OPD टोकन और QR पास प्राप्त करें।' }
   },
   {
-    image: '/carousel/carousel_2.jpg',
-    step: { en: 'MODULE 2 · DIAGNOSTIC WORKSTATION', hi: 'मॉड्यूल 2 · डायग्नोस्टिक काउंटर' },
-    title: { en: 'Token Caller & Sample Collection', hi: 'टोकन कॉलर एवं सैंपल कलेक्शन' },
-    desc: { en: 'Call patient tokens with hospital chime, scan QR codes, and record test data.', hi: 'हॉस्पिटल चाइम के साथ टोकन कॉल करें और सैंपल का स्टेटस अपडेट करें।' }
+    src: '/carousel/carousel_2.jpg',
+    label: { en: '2. Find the Shortest Test Queue', hi: '2. सबसे छोटी जाँच कतार देखें' },
+    caption: { en: 'QCare suggests the test room with the fewest people waiting.', hi: 'जहाँ सबसे कम मरीज़ प्रतीक्षा में हों, QCare वही जाँच कक्ष सुझाता है।' }
   },
   {
-    image: '/carousel/carousel_3.jpg',
-    step: { en: 'MODULE 3 · PATIENT LIVE PASS', hi: 'मॉड्यूल 3 · पेशेंट लाइव पास' },
-    title: { en: 'Real-Time Room & Wait Tracking', hi: 'लाइव रूम एवं कतार स्थिति' },
-    desc: { en: 'Open live queue boarding pass on phone camera to see assigned chamber and turn.', hi: 'फोन कैमरे से क्यूआर स्कैन करके अपना कमरा नंबर और आगे के मरीज देखें।' }
+    src: '/carousel/carousel_3.jpg',
+    label: { en: '3. View Your Lab Test Results', hi: '3. अपनी जाँच रिपोर्ट देखें' },
+    caption: { en: 'Lab staff enter test results for patients and doctors to view.', hi: 'लैब स्टाफ जाँच परिणाम दर्ज करते हैं जिन्हें मरीज़ और डॉक्टर देख सकते हैं।' }
   },
   {
-    image: '/carousel/carousel_4.jpg',
-    step: { en: 'MODULE 4 · CENTRAL MONITORING', hi: 'मॉड्यूल 4 · सेंट्रल मॉनिटरिंग' },
-    title: { en: 'Live Department Queue Telemetry', hi: 'डिपार्टमेंट-वाइज कतार स्थिति' },
-    desc: { en: 'Real-time visibility across all active diagnostic chambers and waiting rooms.', hi: 'सभी एक्टिव जांच काउंटरों और वेटिंग एरिया की स्थिति एक जगह देखें।' }
+    src: '/carousel/carousel_4.jpg',
+    label: { en: '4. Collect Your Prescribed Medicines', hi: '4. निर्धारित दवाइयाँ प्राप्त करें' },
+    caption: { en: 'Pharmacy staff check signed prescriptions and record medicines given to patients.', hi: 'फार्मेसी स्टाफ डॉक्टर की पर्ची देखकर दवाइयाँ प्रदान करते हैं।' }
   }
 ];
 
@@ -281,7 +269,7 @@ const BaySelect: React.FC<BaySelectProps> = ({ bays, value, onChange, disabled =
   return (
     <div className="relative" ref={containerRef}>
       <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
-        {lang === 'hi' ? 'जांच काउंटर' : 'Diagnostic bay'}
+        {lang === 'hi' ? 'जाँच कक्ष' : 'Test Room'}
       </label>
       <button
         type="button"
@@ -294,7 +282,7 @@ const BaySelect: React.FC<BaySelectProps> = ({ bays, value, onChange, disabled =
         } ${disabled ? 'bg-slate-100 cursor-not-allowed' : ''}`}
       >
         <span className={`truncate ${selectedBay ? 'text-slate-900 font-medium' : 'text-slate-500'}`}>
-          {selectedBay ? selectedBay.displayName : (lang === 'hi' ? 'काउंटर चुनें' : 'Select your bay')}
+          {selectedBay ? selectedBay.displayName : (lang === 'hi' ? 'जाँच कक्ष चुनें' : 'Select test room')}
         </span>
         <ChevronDown className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
@@ -398,9 +386,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [regGender, setRegGender] = useState<'Male' | 'Female' | 'Other'>('Male');
   const [regComplaint, setRegComplaint] = useState('');
 
-  // Carousel & UI State
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  // UI State
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showHowItWorks, setShowHowItWorks] = useState(false);
@@ -749,23 +735,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // Carousel auto-advance
-  useEffect(() => {
-    if (customImage || isPaused) return;
-    const timer = setInterval(() => {
-      setActiveSlide(prev => (prev + 1) % CAROUSEL_SLIDES.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [isPaused, customImage]);
-
-  // Carousel controls
-  const handlePrevSlide = () => {
-    setActiveSlide(prev => (prev - 1 + CAROUSEL_SLIDES.length) % CAROUSEL_SLIDES.length);
-  };
-  const handleNextSlide = () => {
-    setActiveSlide(prev => (prev + 1) % CAROUSEL_SLIDES.length);
-  };
-
   // Language switch
   const handleLanguageChange = (newLang: 'en' | 'hi') => {
     setLanguage(newLang);
@@ -791,7 +760,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     } else if (activeTab === 'pharmacy') {
       const hospShort = selectedHospital?.shortName || REGISTERED_HOSPITALS[0].shortName;
       setPharmName('Meera Kapoor');
-      setPharmacyStationName(`${hospShort} Dispensary`);
+      setPharmacyStationName(`${hospShort} Pharmacy`);
       setPharmPin(['1', '2', '3', '4']);
     } else if (activeTab === 'patient') {
       if (patientSubMode === 'register') {
@@ -1144,12 +1113,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <button
             type="button"
             onClick={() => setShowContactModal(true)}
-            aria-label={lang === 'hi' ? 'अस्पताल ऑनबोर्डिंग संपर्क' : 'Contact Us'}
+            aria-label={lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}
             className="min-h-[38px] px-2 sm:px-3 flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 cursor-pointer transition-colors duration-150 rounded-lg"
           >
             <Building2 className="w-3.5 h-3.5 text-teal-700" />
-            <span className="sm:hidden">{lang === 'hi' ? 'संपर्क' : 'Contact'}</span>
-            <span className="hidden sm:inline">{lang === 'hi' ? 'अस्पताल संपर्क' : 'Contact Us'}</span>
+            <span className="sm:hidden">{lang === 'hi' ? 'अस्पताल जोड़ें' : 'Add Hospital'}</span>
+            <span className="hidden sm:inline">{lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}</span>
           </button>
           
           {/* Translation Dropdown Trigger */}
@@ -1249,109 +1218,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="w-full max-w-[1100px] my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-center">
           
           {/* ==========================================
-              LEFT PANEL: QCARE CLINICAL WORKFLOW CAROUSEL
+              LEFT PANEL: 3D SPRING STACKED PHOTO DECK
           ========================================== */}
           <div className="flex lg:flex lg:col-span-7 h-full flex-col justify-center order-2 lg:order-1">
-            <div
-              className="w-full h-[280px] sm:h-[340px] lg:h-[460px] lg:max-h-[480px] rounded-2xl border border-slate-200/90 bg-slate-900 shadow-md overflow-hidden relative group"
-              onMouseEnter={() => setIsPaused(true)}
-              onMouseLeave={() => setIsPaused(false)}
-            >
-              {/* QCare Platform Stamp — high-contrast translucent pill over bright photography */}
-              <div className="absolute top-3.5 left-4 z-20 flex items-center gap-2.5 pointer-events-none rounded-xl bg-slate-950/65 backdrop-blur-md px-2.5 py-1.5 border border-white/15 shadow-sm">
-                <div className="w-7 h-7 rounded-lg bg-slate-900/90 flex items-center justify-center border border-white/20 p-1">
-                  <img src="/logo-gradient.png" alt="Qcare" className="w-full h-full object-contain" />
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-white font-bold text-xs tracking-tight leading-none font-sans">
-                    QCare
-                  </span>
-                  <span className="text-slate-200 text-[10px] leading-tight mt-0.5 font-sans">
-                    Diagnostic Flow
-                  </span>
-                </div>
+            {customImage ? (
+              <div className="w-full aspect-[16/10] rounded-2xl border border-slate-200/90 bg-slate-900 shadow-md overflow-hidden relative">
+                <img
+                  src={customImage}
+                  alt="Hospital Operations"
+                  className="w-full h-full object-cover pointer-events-none select-none"
+                  draggable={false}
+                />
               </div>
-
-              {/* Carousel Images Stack */}
-              <div className="relative w-full h-full overflow-hidden">
-                {customImage ? (
-                  <img
-                    src={customImage}
-                    alt="Hospital Operations"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  CAROUSEL_SLIDES.map((slide, idx) => (
-                    <div
-                      key={idx}
-                      className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
-                        idx === activeSlide ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                      }`}
-                    >
-                      <img
-                        src={slide.image}
-                        alt={slide.title[lang]}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  ))
-                )}
-
-                {/* Prev & Next Controls */}
-                {!customImage && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handlePrevSlide}
-                      className="absolute left-3.5 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border border-white/10"
-                      aria-label="Previous visual"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleNextSlide}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 z-30 w-8 h-8 rounded-full bg-black/40 hover:bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border border-white/10"
-                      aria-label="Next visual"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-
-                {/* Clean Bottom Information Dock */}
-                {!customImage && (
-                  <div className="absolute bottom-0 left-0 right-0 p-6 z-20 flex flex-col justify-end bg-gradient-to-t from-slate-950/95 via-slate-950/60 to-transparent">
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-teal-300 tracking-wider uppercase font-sans">
-                        {CAROUSEL_SLIDES[activeSlide].step[lang]}
-                      </div>
-                      <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug font-sans text-balance">
-                        {CAROUSEL_SLIDES[activeSlide].title[lang]}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-200 mt-1 max-w-prose leading-relaxed font-sans">
-                        {CAROUSEL_SLIDES[activeSlide].desc[lang]}
-                      </p>
-                    </div>
-
-                    {/* Progress Bar / Dots */}
-                    <div className="flex items-center gap-2 mt-4 pt-3 border-t border-white/15">
-                      {CAROUSEL_SLIDES.map((_, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setActiveSlide(idx)}
-                          className={`h-1.5 rounded-full transition-[width,background-color] duration-150 cursor-pointer ${
-                            idx === activeSlide ? 'w-8 bg-teal-400' : 'w-2 bg-white/35 hover:bg-white/60'
-                          }`}
-                          aria-label={`Slide ${idx + 1}`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            ) : (
+              <QCarePhotoGallery frames={LOGIN_GALLERY_FRAMES} lang={lang} />
+            )}
           </div>
 
           {/* ==========================================
@@ -1447,18 +1328,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               {/* Title Header */}
               <div className="mb-3">
                 <h2 className="text-xl font-bold text-slate-900 tracking-tight text-balance leading-tight">
-                  {activeTab === 'staff' && (lang === 'hi' ? 'साइन इन करें' : 'Sign in')}
-                  {activeTab === 'lab' && (lang === 'hi' ? 'लैब स्टेशन खोलें' : 'Open lab station')}
-                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मेसी काउंटर खोलें' : 'Open pharmacy desk')}
-                  {activeTab === 'patient' && (patientSubMode === 'register' ? (lang === 'hi' ? 'नया मरीज पंजीकरण' : 'New patient registration') : (lang === 'hi' ? 'अपनी जांच ट्रैक करें' : 'Track your tests'))}
+                  {activeTab === 'staff' && (lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login')}
+                  {activeTab === 'lab' && (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
+                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Pharmacy')}
+                  {activeTab === 'patient' && (patientSubMode === 'register' ? (lang === 'hi' ? 'नया मरीज़ पंजीकरण' : 'New Patient Registration') : (lang === 'hi' ? 'अपना पास देखें' : 'Track My Pass'))}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 max-w-prose">
-                  {activeTab === 'staff' && (lang === 'hi' ? 'ड्यूटी डॉक्टर एवं ओपीडी सहायक' : 'Duty doctor & clinical assistant')}
-                  {activeTab === 'lab' && (lang === 'hi' ? 'डायग्नोस्टिक काउंटर कंसोल' : 'Diagnostic counter technician console')}
-                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'डिजिटल पर्ची सत्यापन व दवा वितरण' : 'Digital prescription verification & dispensing')}
+                  {activeTab === 'staff' && (lang === 'hi' ? 'ड्यूटी डॉक्टर एवं रिसेप्शन डेस्क' : 'Doctor and OPD reception access')}
+                  {activeTab === 'lab' && (lang === 'hi' ? 'जाँच कक्ष टोकन व रिपोर्ट प्रविष्टि' : 'Call tokens and enter test results')}
+                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'डॉक्टर की पर्ची देखकर दवा वितरण' : 'Check signed prescriptions and medicine collection')}
                   {activeTab === 'patient' && (patientSubMode === 'register'
-                    ? (lang === 'hi' ? 'अपने अस्पताल के लिए नया OPD टोकन व पास बनाएं' : 'Self-register and receive your OPD token and boarding pass')
-                    : (lang === 'hi' ? 'लाइव डिजिटल बोर्डिंग पास' : 'Real-time diagnostic boarding pass'))}
+                    ? (lang === 'hi' ? 'अपने अस्पताल का OPD टोकन व मरीज़ पास पाएं' : 'Register for your OPD token and patient pass')
+                    : (lang === 'hi' ? 'अपना टोकन, अगला जाँच कक्ष और रिपोर्ट देखें' : 'View your OPD token, next test room and reports'))}
                 </p>
               </div>
 
@@ -1700,17 +1581,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full h-10 mt-1 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    {loading ? (
-                      <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span>{lang === 'hi' ? 'साइन इन करें' : 'Sign In'}</span>
-                    )}
-                  </button>
+                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-1">
+                    {loading ? (lang === 'hi' ? 'साइन इन हो रहा है...' : 'Signing in...') : (lang === 'hi' ? 'साइन इन करें' : 'Sign In')}
+                  </QCareCapsuleSlideButton>
                 </form>
               )}
 
@@ -1759,17 +1632,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full h-11 mt-2 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    {loading ? (
-                      <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span>{lang === 'hi' ? 'स्टेशन खोलें' : 'Open Workstation'}</span>
-                    )}
-                  </button>
+                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-2">
+                    {loading ? (lang === 'hi' ? 'खुल रहा है...' : 'Opening...') : (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
+                  </QCareCapsuleSlideButton>
                 </form>
               )}
 
@@ -1791,13 +1656,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                   <div>
                     <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
-                      {lang === 'hi' ? 'डिस्पेंसरी / फार्मेसी काउंटर' : 'Dispensary / Pharmacy Counter'}
+                      {lang === 'hi' ? 'फार्मेसी काउंटर' : 'Pharmacy Counter'}
                     </label>
                     <input
                       type="text"
                       value={pharmacyStationName}
                       onChange={e => setPharmacyStationName(e.target.value)}
-                      placeholder={selectedHospital ? `${selectedHospital.shortName} Dispensary` : 'Central Dispensary'}
+                      placeholder={selectedHospital ? `${selectedHospital.shortName} Pharmacy` : 'Main Pharmacy'}
                       className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none shadow-xs font-medium"
                     />
                   </div>
@@ -1823,17 +1688,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full h-11 mt-2 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                  >
-                    {loading ? (
-                      <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <span>{lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Dispensary'}</span>
-                    )}
-                  </button>
+                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-2">
+                    {loading ? (lang === 'hi' ? 'खुल रहा है...' : 'Opening...') : (lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Pharmacy')}
+                  </QCareCapsuleSlideButton>
                 </form>
               )}
 
@@ -1953,17 +1810,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </button>
                       </div>
 
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full h-11 mt-1 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
-                      >
-                        {loading ? (
-                          <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        ) : (
-                          <span>{lang === 'hi' ? 'लाइव पास देखें' : 'Access Live Pass'}</span>
-                        )}
-                      </button>
+                      <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-1">
+                        {loading ? (lang === 'hi' ? 'खोज रहे हैं...' : 'Loading Pass...') : (lang === 'hi' ? 'अपना पास देखें' : 'Track My Pass')}
+                      </QCareCapsuleSlideButton>
                     </form>
                   ) : (
                     <form onSubmit={handlePatientRegisterSubmit} className="space-y-2.5">
@@ -2071,20 +1920,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </button>
                       </div>
 
-                      <button
+                      <QCareCapsuleSlideButton
                         type="submit"
                         disabled={loading}
-                        className="w-full h-11 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                        icon={<UserPlus className="w-4 h-4" />}
+                        className="w-full"
                       >
-                        {loading ? (
-                          <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        ) : (
-                          <>
-                            <UserPlus className="w-4 h-4" />
-                            <span>{lang === 'hi' ? 'पंजीकरण करें और पास खोलें' : 'Register & Generate OPD Pass'}</span>
-                          </>
-                        )}
-                      </button>
+                        {loading ? (lang === 'hi' ? 'पंजीकरण हो रहा है...' : 'Registering...') : (lang === 'hi' ? 'पंजीकरण करें और पास खोलें' : 'Register & Open Patient Pass')}
+                      </QCareCapsuleSlideButton>
                     </form>
                   )}
                 </div>
