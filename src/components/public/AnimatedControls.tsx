@@ -1,5 +1,5 @@
-import React, { ButtonHTMLAttributes, ReactNode, useState, useEffect } from 'react';
-import { motion, type PanInfo } from 'motion/react';
+import React, { ButtonHTMLAttributes, ReactNode, useState, useEffect, useId, useCallback } from 'react';
+import { AnimatePresence, motion, useMotionTemplate, useMotionValue, useReducedMotion, type PanInfo, type Transition, type Variant } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 
 /**
@@ -164,6 +164,177 @@ export const QCareBorderBeam: React.FC<BorderBeamProps> = ({
     </div>
   );
 };
+
+/**
+ * Word-level animated headline reveal
+ * Adapted from D:\LetsCode\UI_COMPONENTS\motion-primitives\components\core\text-effect.tsx (MIT)
+ */
+export const QCareTextEffect: React.FC<{
+  children: string;
+  className?: string;
+  as?: 'h1' | 'h2' | 'h3' | 'p' | 'span';
+  delay?: number;
+}> = ({ children, className = '', as = 'h1', delay = 0 }) => {
+  const reduceMotion = useReducedMotion();
+  const words = children.split(' ');
+  const Tag = as;
+
+  if (reduceMotion) {
+    return <Tag className={className}>{children}</Tag>;
+  }
+
+  return (
+    <Tag className={className}>
+      {words.map((word, idx) => (
+        <motion.span
+          key={`${word}-${idx}`}
+          className="inline-block whitespace-pre"
+          initial={{ opacity: 0, y: 12, filter: 'blur(5px)' }}
+          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+          transition={{
+            duration: 0.38,
+            delay: delay + idx * 0.045,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+        >
+          {word}
+          {idx < words.length - 1 ? ' ' : ''}
+        </motion.span>
+      ))}
+    </Tag>
+  );
+};
+
+/**
+ * Staggered blur-fade content reveal
+ * Adapted from D:\LetsCode\UI_COMPONENTS\magicui\apps\www\registry\magicui\blur-fade.tsx (MIT)
+ */
+export const QCareBlurFade: React.FC<{
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+}> = ({ children, className = '', delay = 0 }) => {
+  const reduceMotion = useReducedMotion();
+
+  if (reduceMotion) {
+    return <div className={className}>{children}</div>;
+  }
+
+  return (
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      transition={{ duration: 0.4, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  );
+};
+
+/**
+ * Animated clinical eyebrow text shimmer
+ * Adapted from D:\LetsCode\UI_COMPONENTS\magicui\apps\www\registry\magicui\animated-shiny-text.tsx (MIT)
+ */
+export const QCareShinyText: React.FC<{
+  children: ReactNode;
+  className?: string;
+}> = ({ children, className = '' }) => (
+  <span className={`qc-shiny-text inline-block font-bold uppercase tracking-[0.14em] ${className}`}>
+    {children}
+  </span>
+);
+
+/**
+ * Subtle animated perimeter glow card accent
+ * Adapted from D:\LetsCode\UI_COMPONENTS\magicui\apps\www\registry\magicui\shine-border.tsx (MIT)
+ */
+export const QCareShineBorder: React.FC<{
+  borderWidth?: number;
+  className?: string;
+}> = ({ borderWidth = 1.5, className = '' }) => (
+  <div
+    aria-hidden="true"
+    style={{
+      padding: borderWidth,
+      backgroundImage:
+        'radial-gradient(circle at 20% 20%, rgba(8,124,128,0.42), transparent 48%, rgba(20,184,166,0.32), transparent 80%)',
+      mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+      WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+      maskComposite: 'exclude',
+      WebkitMaskComposite: 'xor',
+    }}
+    className={`qc-shine-border pointer-events-none absolute inset-0 rounded-[inherit] ${className}`}
+  />
+);
+
+export interface SlidingTabItem<T extends string> {
+  id: T;
+  label: string;
+  sublabel?: string;
+}
+
+/**
+ * Spring Sliding Pill Segmented Control
+ * Adapted from D:\LetsCode\UI_COMPONENTS\kokonutui\components\kokonutui\smooth-tab.tsx (MIT)
+ */
+export function QCareSlidingTabs<T extends string>({
+  items,
+  value,
+  onChange,
+  ariaLabel,
+  className = '',
+}: {
+  items: SlidingTabItem<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  ariaLabel: string;
+  className?: string;
+}) {
+  const layoutGroupId = useId();
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`grid gap-1 p-1 rounded-2xl bg-[var(--bg-page)] border border-[var(--border-subtle)] ${className}`}
+      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+    >
+      {items.map((item) => {
+        const isActive = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(item.id)}
+            className={`relative min-h-[42px] px-2.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] ${
+              isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {isActive && (
+              <motion.span
+                layoutId={`sliding-tab-${layoutGroupId}`}
+                transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 32 }}
+                className="absolute inset-0 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] shadow-[0_2px_8px_-2px_rgba(16,42,67,0.12)]"
+              />
+            )}
+            <span className="relative z-10 flex flex-col items-center justify-center leading-tight">
+              <span className="truncate max-w-full">{item.label}</span>
+              {item.sublabel && (
+                <span className="text-[10px] font-medium text-[var(--text-secondary)] hidden sm:inline">
+                  {item.sublabel}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export interface GalleryFrameItem {
   src: string;
@@ -341,6 +512,152 @@ export const QCarePhotoGallery: React.FC<{
           })}
         </div>
       </div>
+    </div>
+  );
+};
+
+/* Architectural Dot Pattern Backdrop (adapted from magicui/dot-pattern.tsx MIT) */
+interface DotPatternProps {
+  width?: number;
+  height?: number;
+  cr?: number;
+  className?: string;
+}
+
+export const QCareDotPattern: React.FC<DotPatternProps> = ({
+  width = 20,
+  height = 20,
+  cr = 1.15,
+  className = '',
+}) => {
+  const patternId = useId();
+  return (
+    <svg
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 h-full w-full text-[var(--border-tint)] ${className}`}
+    >
+      <defs>
+        <pattern
+          id={patternId}
+          width={width}
+          height={height}
+          patternUnits="userSpaceOnUse"
+          patternContentUnits="userSpaceOnUse"
+        >
+          <circle cx={width / 2} cy={height / 2} r={cr} fill="currentColor" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" strokeWidth={0} fill={`url(#${patternId})`} />
+    </svg>
+  );
+};
+
+/* Pointer-Reactive Spotlight Surface Card (adapted from magicui/magic-card.tsx MIT) */
+interface MagicCardProps {
+  children: ReactNode;
+  className?: string;
+  spotlightColor?: string;
+  borderGlow?: string;
+  gradientSize?: number;
+}
+
+export const QCareMagicCard: React.FC<MagicCardProps> = ({
+  children,
+  className = '',
+  spotlightColor = 'rgba(8, 124, 128, 0.065)',
+  borderGlow = 'rgba(8, 124, 128, 0.42)',
+  gradientSize = 240,
+}) => {
+  const prefersReduced = useReducedMotion();
+  const mouseX = useMotionValue(-gradientSize);
+  const mouseY = useMotionValue(-gradientSize);
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (prefersReduced) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      mouseX.set(e.clientX - rect.left);
+      mouseY.set(e.clientY - rect.top);
+    },
+    [mouseX, mouseY, prefersReduced]
+  );
+
+  const handlePointerLeave = useCallback(() => {
+    mouseX.set(-gradientSize);
+    mouseY.set(-gradientSize);
+  }, [mouseX, mouseY, gradientSize]);
+
+  const borderBg = useMotionTemplate`radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${borderGlow}, transparent 75%)`;
+  const innerSpot = useMotionTemplate`radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${spotlightColor}, transparent 78%)`;
+
+  return (
+    <div
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+      className={`group relative isolate overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_28px_-14px_rgba(16,42,67,0.16)] ${className}`}
+    >
+      {!prefersReduced && (
+        <>
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+            style={{ background: borderBg, padding: '1px', mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)', WebkitMaskComposite: 'xor', maskComposite: 'exclude' }}
+          />
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-px rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+            style={{ background: innerSpot }}
+          />
+        </>
+      )}
+      <div className="relative z-10 h-full">{children}</div>
+    </div>
+  );
+};
+
+/* Smooth State & Step Transition Container (adapted from motion-primitives/transition-panel.tsx MIT) */
+interface TransitionPanelProps {
+  children: ReactNode[];
+  activeIndex: number;
+  className?: string;
+  transition?: Transition;
+  variants?: { enter: Variant; center: Variant; exit: Variant };
+}
+
+export const QCareTransitionPanel: React.FC<TransitionPanelProps> = ({
+  children,
+  activeIndex,
+  className = '',
+  transition = { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+  variants,
+}) => {
+  const prefersReduced = useReducedMotion();
+  const safeIdx = Math.min(Math.max(0, activeIndex), Math.max(0, children.length - 1));
+
+  if (prefersReduced) {
+    return <div className={`relative ${className}`}>{children[safeIdx]}</div>;
+  }
+
+  const resolvedVariants = variants ?? {
+    enter: { opacity: 0, y: 10 },
+    center: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: -8 },
+  };
+
+  return (
+    <div className={`relative ${className}`}>
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          key={safeIdx}
+          variants={resolvedVariants}
+          initial="enter"
+          animate="center"
+          exit="exit"
+          transition={transition}
+        >
+          {children[safeIdx]}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 };

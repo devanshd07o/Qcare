@@ -192,6 +192,91 @@ export function findHospitalByQuery(query: string): Hospital | undefined {
   });
 }
 
+export interface HospitalSearchResult {
+  items: Hospital[];
+  totalMatched: number;
+  totalCatalog: number;
+}
+
+/**
+ * Scalable hospital search & filter across 6 to 1,800+ registered hospitals.
+ * Scores exact code/short-name hits above broad speciality matches and caps rendered DOM slices.
+ */
+export function searchHospitalsDirectory(
+  query: string,
+  options?: {
+    city?: string;
+    limit?: number;
+    hospitals?: Hospital[];
+  }
+): HospitalSearchResult {
+  const source = options?.hospitals ?? REGISTERED_HOSPITALS;
+  const cleanCity = (options?.city || '').trim().toLowerCase();
+  const q = query.trim().toLowerCase();
+  const limit = Math.max(1, options?.limit ?? 6);
+
+  const byCity = cleanCity && cleanCity !== 'all'
+    ? source.filter(
+        h => h.city.toLowerCase() === cleanCity || (h.locality || '').toLowerCase().includes(cleanCity)
+      )
+    : source;
+
+  if (!q) {
+    return {
+      items: byCity.slice(0, limit),
+      totalMatched: byCity.length,
+      totalCatalog: source.length,
+    };
+  }
+
+  const scored: Array<{ hospital: Hospital; score: number }> = [];
+  for (const h of byCity) {
+    const codeLower = h.code.toLowerCase();
+    const shortLower = h.shortName.toLowerCase();
+    const nameLower = h.name.toLowerCase();
+    const localityLower = (h.locality || '').toLowerCase();
+    const cityLower = h.city.toLowerCase();
+
+    let score = 0;
+    if (codeLower === q || codeLower.replace(/[\s-]+/g, '') === q.replace(/[\s-]+/g, '')) score += 100;
+    else if (codeLower.includes(q)) score += 65;
+
+    if (shortLower.startsWith(q)) score += 55;
+    else if (shortLower.includes(q)) score += 40;
+
+    if (nameLower.includes(q)) score += 30;
+    if (localityLower.includes(q) || cityLower.includes(q)) score += 25;
+
+    if (h.aliases?.some(a => a.toLowerCase().includes(q))) score += 20;
+    if (h.departmentsList?.some(d => d.toLowerCase().includes(q))) score += 15;
+    if (h.diagnosticServicesList?.some(s => s.toLowerCase().includes(q))) score += 12;
+
+    if (score > 0) {
+      scored.push({ hospital: h, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return {
+    items: scored.slice(0, limit).map(s => s.hospital),
+    totalMatched: scored.length,
+    totalCatalog: source.length,
+  };
+}
+
+export function extractHospitalCities(hospitals: Hospital[] = REGISTERED_HOSPITALS): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const h of hospitals) {
+    const label = h.locality || h.city;
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      out.push(label);
+    }
+  }
+  return out;
+}
+
 // ==========================================
 // STRUCTURED HOSPITAL CLINICAL LAYOUT CONFIG
 // Single source of truth driving department & counter builders

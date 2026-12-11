@@ -6,7 +6,18 @@ import {
   registerPublicPatientAction,
 } from '../../store/useHospitalStore';
 import { ContactHospitalModal } from '../public/ContactHospitalModal';
-import { QCareCapsuleSlideButton, QCarePhotoGallery, GalleryFrameItem } from '../public/AnimatedControls';
+import {
+  QCareBlurFade,
+  QCareCapsuleSlideButton,
+  QCareDotPattern,
+  QCareMagicCard,
+  QCareShineBorder,
+  QCareShinyText,
+  QCareSlidingTabs,
+  QCareTextEffect,
+  QCareTransitionPanel,
+} from '../public/AnimatedControls';
+import { QCareHospitalSearchBar } from '../public/HospitalSearchBar';
 import { authenticateStationBackend, fetchHospitalSnapshotFromBackend } from '../../api/syncBridge';
 import { workspaceApi } from '../../api/client';
 import { askQBiePublicAI, getPublicClinicalFallback } from '../../engine/groqService';
@@ -27,96 +38,18 @@ import {
   Send,
   Move,
   Building2,
-  Search,
-  UserPlus
+  UserPlus,
+  MapPin,
+  Clock
 } from 'lucide-react';
 
 // ==========================================
 // QCare Official Tagline
 // ==========================================
 export const QCARE_TAGLINE = {
-  en: "Intelligent Hospital Queue & Diagnostic Flow Orchestration",
-  hi: "स्मार्ट अस्पताल कतार एवं डायग्नोस्टिक प्रवाह प्रबंधन"
+  en: "Hospital Visit, Queue & Diagnostic Flow Portal",
+  hi: "अस्पताल ओपीडी, कतार और जाँच रिपोर्ट पोर्टल"
 };
-
-// ==========================================
-// Authentic Clinical Advisory (Zero Emojis, Pure Editorial Typography)
-// ==========================================
-interface TickerItem {
-  title: { en: string; hi: string };
-  desc: { en: string; hi: string };
-}
-
-export const QCARE_TICKER_UPDATES: TickerItem[] = [
-  {
-    title: { en: 'Fasting Guidelines', hi: 'खाली पेट जांच' },
-    desc: {
-      en: '8–10 hours overnight fasting required for Blood Sugar and Lipid Profile (water permitted)',
-      hi: 'फास्टिंग ब्लड शुगर एवं लिपिड प्रोफाइल के लिए 8–10 घंटे खाली पेट रहना आवश्यक है'
-    }
-  },
-  {
-    title: { en: 'Dynamic Queue Routing', hi: 'स्मार्ट कतार राउटिंग' },
-    desc: {
-      en: 'QCare automatically directs patients to lowest-wait diagnostic counters',
-      hi: 'मरीजों को स्वतः सबसे कम प्रतीक्षा वाले जांच काउंटर पर भेजा जाता है'
-    }
-  },
-  {
-    title: { en: 'Digital Boarding Pass', hi: 'डिजिटल बोर्डिंग पास' },
-    desc: {
-      en: 'Scan printed receipt QR code to track live queue position on your smartphone',
-      hi: 'पर्ची का क्यूआर कोड स्कैन करके फोन पर लाइव टोकन नंबर और कमरा देखें'
-    }
-  },
-  {
-    title: { en: 'Ultrasound Scan Protocol', hi: 'अल्ट्रासाउंड निर्देश' },
-    desc: {
-      en: 'Drink 4–5 glasses of water 30 minutes prior to Pelvic Ultrasound examination',
-      hi: 'पेल्विक अल्ट्रासाउंड से 30 मिनट पहले 4–5 गिलास पानी पीकर ब्लैडर भरा रखें'
-    }
-  },
-  {
-    title: { en: 'Diagnostic Turnaround', hi: 'जांच रिपोर्ट समय' },
-    desc: {
-      en: 'Routine Complete Blood Count (CBC) and Urine analysis reports ready within 45 minutes',
-      hi: 'सीबीसी एवं सामान्य लैब जांच रिपोर्ट 45 मिनट के भीतर तैयार होती हैं'
-    }
-  },
-  {
-    title: { en: 'OPD Consultation Hours', hi: 'ओपीडी परामर्श समय' },
-    desc: {
-      en: 'Monday to Saturday, 08:30 AM – 02:00 PM • Emergency diagnostics 24x7',
-      hi: 'सोमवार से शनिवार, सुबह 08:30 से दोपहर 02:00 बजे • आपातकालीन जांच 24x7'
-    }
-  }
-];
-
-// ==========================================
-// Carousel Slides with Real App Modules
-// ==========================================
-const LOGIN_GALLERY_FRAMES: GalleryFrameItem[] = [
-  {
-    src: '/carousel/carousel_1.jpg',
-    label: { en: '1. OPD Registration & Patient Pass', hi: '1. OPD पंजीकरण और मरीज़ पास' },
-    caption: { en: 'Register at the hospital and receive your patient ID, OPD token and QR pass.', hi: 'अस्पताल में पंजीकरण करें और अपनी ID, OPD टोकन और QR पास प्राप्त करें।' }
-  },
-  {
-    src: '/carousel/carousel_2.jpg',
-    label: { en: '2. Find the Shortest Test Queue', hi: '2. सबसे छोटी जाँच कतार देखें' },
-    caption: { en: 'QCare suggests the test room with the fewest people waiting.', hi: 'जहाँ सबसे कम मरीज़ प्रतीक्षा में हों, QCare वही जाँच कक्ष सुझाता है।' }
-  },
-  {
-    src: '/carousel/carousel_3.jpg',
-    label: { en: '3. View Your Lab Test Results', hi: '3. अपनी जाँच रिपोर्ट देखें' },
-    caption: { en: 'Lab staff enter test results for patients and doctors to view.', hi: 'लैब स्टाफ जाँच परिणाम दर्ज करते हैं जिन्हें मरीज़ और डॉक्टर देख सकते हैं।' }
-  },
-  {
-    src: '/carousel/carousel_4.jpg',
-    label: { en: '4. Collect Your Prescribed Medicines', hi: '4. निर्धारित दवाइयाँ प्राप्त करें' },
-    caption: { en: 'Pharmacy staff check signed prescriptions and record medicines given to patients.', hi: 'फार्मेसी स्टाफ डॉक्टर की पर्ची देखकर दवाइयाँ प्रदान करते हैं।' }
-  }
-];
 
 // ==========================================
 // 4-Box PIN Input
@@ -355,7 +288,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [activeTab, setActiveTab] = useState<'staff' | 'lab' | 'pharmacy' | 'patient'>(initialTab);
   const [patientSubMode, setPatientSubMode] = useState<'lookup' | 'register'>(initialPatientMode);
 
-  // Staff Form State
+  // Doctor & OPD Staff Form State (Entered cleanly by signing-in clinician)
+  const [doctorNameInput, setDoctorNameInput] = useState('');
+  const [doctorDeptInput, setDoctorDeptInput] = useState('');
+  const [doctorRoomInput, setDoctorRoomInput] = useState('');
   const [staffMobile, setStaffMobile] = useState('');
   const [staffPin, setStaffPin] = useState(['', '', '', '']);
   const [staffShowPin, setStaffShowPin] = useState(false);
@@ -397,24 +333,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
 
-  // Hospital Multi-Tenant Selection State
-  // Initially null (no hospital selected by default)
+  // Hospital Multi-Tenant Selection State (Scalable multi-path search + recent memory)
   const [selectedHospital, setSelectedHospital] = useState<Hospital | null>(null);
   const [hospitalCodeInput, setHospitalCodeInput] = useState('');
-  const [isHospitalMenuOpen, setIsHospitalMenuOpen] = useState(false);
-  const [hospitalSearchQuery, setHospitalSearchQuery] = useState('');
-  const hospitalMenuRef = useRef<HTMLDivElement>(null);
+  const [recentHospital, setRecentHospital] = useState<Hospital | null>(null);
 
-  // Outside click listener for hospital dropdown menu
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (hospitalMenuRef.current && !hospitalMenuRef.current.contains(e.target as Node)) {
-        setIsHospitalMenuOpen(false);
+  const persistRecentHospital = (hosp: Hospital) => {
+    setRecentHospital(hosp);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('qcare_last_hospital', hosp.code);
       }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+    } catch {
+      // Ignore storage quota / private mode restrictions
+    }
+  };
 
   // URL query parameter & initial prop detection (e.g. ?hospital=MAX-01 or LandingPage navigation)
   useEffect(() => {
@@ -425,70 +358,123 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (matched) {
         setSelectedHospital(matched);
         setHospitalCodeInput(matched.code);
+        setRecentHospital(matched);
       }
     }
   }, [initialTab, initialPatientMode, initialHospitalCode]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const codeParam = params.get('hospital') || params.get('code');
-      const tabParam = params.get('tab');
-      const modeParam = params.get('mode');
-      if (tabParam === 'staff' || tabParam === 'lab' || tabParam === 'pharmacy' || tabParam === 'patient') {
-        setActiveTab(tabParam);
-      }
-      if (modeParam === 'register' || modeParam === 'lookup') {
-        setPatientSubMode(modeParam);
-      }
-      if (codeParam) {
-        const found = findHospitalByQuery(codeParam);
-        if (found) {
-          setSelectedHospital(found);
-          setHospitalCodeInput(found.code);
-        }
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const codeParam = params.get('hospital') || params.get('code');
+    const tabParam = params.get('tab');
+    const modeParam = params.get('mode');
+
+    if (tabParam === 'staff' || tabParam === 'lab' || tabParam === 'pharmacy' || tabParam === 'patient') {
+      setActiveTab(tabParam);
+    }
+    if (modeParam === 'register' || modeParam === 'lookup') {
+      setPatientSubMode(modeParam);
+    }
+    if (codeParam) {
+      const found = findHospitalByQuery(codeParam);
+      if (found) {
+        setSelectedHospital(found);
+        setHospitalCodeInput(found.code);
+        setRecentHospital(found);
       }
     }
-  }, []);
+
+    try {
+      const lastCode = localStorage.getItem('qcare_last_hospital');
+      if (lastCode) {
+        const recent = findHospitalByQuery(lastCode);
+        if (recent) setRecentHospital(recent);
+      }
+      const savedStaffRaw = localStorage.getItem('qcare_staff_profile');
+      if (savedStaffRaw) {
+        const saved = JSON.parse(savedStaffRaw) as {
+          hospitalCode?: string;
+          doctorName?: string;
+          department?: string;
+          room?: string;
+          mobile?: string;
+        };
+        if (!codeParam && !initialHospitalCode && saved.hospitalCode) {
+          const savedHosp = findHospitalByQuery(saved.hospitalCode);
+          if (savedHosp) {
+            setSelectedHospital(savedHosp);
+            setHospitalCodeInput(savedHosp.code);
+          }
+        }
+        if (saved.doctorName) setDoctorNameInput(saved.doctorName);
+        if (saved.department) setDoctorDeptInput(saved.department);
+        if (saved.room) setDoctorRoomInput(saved.room);
+        if (saved.mobile) setStaffMobile(saved.mobile);
+        setStaffRemember(true);
+      }
+    } catch {
+      // Ignore malformed stored preferences
+    }
+  }, [initialHospitalCode]);
+
+  const clearEnteredFormFields = () => {
+    setDoctorNameInput('');
+    setDoctorDeptInput('');
+    setDoctorRoomInput('');
+    setStaffMobile('');
+    setStaffPin(['', '', '', '']);
+    setLabStaffId('');
+    setLabBayId('');
+    setLabPin(['', '', '', '']);
+    setPharmName('');
+    setPharmacyStationName('');
+    setPharmPin(['', '', '', '']);
+    setPatientToken('');
+    setPatientMobile('');
+    setPatientMatches([]);
+    setRegName('');
+    setRegEmail('');
+    setRegPhone('');
+    setRegAge('');
+    setRegGender('Male');
+    setRegComplaint('');
+    setError('');
+  };
 
   const handleHospitalCodeChange = (val: string) => {
     setHospitalCodeInput(val);
     setError('');
     if (!val.trim()) {
+      if (selectedHospital) clearEnteredFormFields();
       setSelectedHospital(null);
       return;
     }
     const matched = findHospitalByQuery(val);
     if (matched) {
+      if (selectedHospital && selectedHospital.id !== matched.id) {
+        clearEnteredFormFields();
+      }
       setSelectedHospital(matched);
+      persistRecentHospital(matched);
     }
   };
 
   const handleSelectHospital = (hosp: Hospital) => {
+    if (selectedHospital && selectedHospital.id !== hosp.id) {
+      clearEnteredFormFields();
+    }
     setSelectedHospital(hosp);
     setHospitalCodeInput(hosp.code);
-    setIsHospitalMenuOpen(false);
-    setHospitalSearchQuery('');
+    persistRecentHospital(hosp);
     setError('');
   };
 
   const handleClearHospital = () => {
+    clearEnteredFormFields();
     setSelectedHospital(null);
     setHospitalCodeInput('');
-    setHospitalSearchQuery('');
   };
-
-  const filteredHospitals = REGISTERED_HOSPITALS.filter(h => {
-    if (!hospitalSearchQuery.trim()) return true;
-    const q = hospitalSearchQuery.toLowerCase().trim();
-    return (
-      h.name.toLowerCase().includes(q) ||
-      h.shortName.toLowerCase().includes(q) ||
-      h.code.toLowerCase().includes(q) ||
-      h.city.toLowerCase().includes(q) ||
-      h.address.toLowerCase().includes(q)
-    );
-  });
 
   // Qbie Assistant & Notification Prompt State (start collapsed so bottom card/footer stay unobstructed)
   const [showQbieChat, setShowQbieChat] = useState(false);
@@ -744,13 +730,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Demo auto-fill
   const handleDemoFill = () => {
     setError('');
-    // Auto-select Max Hospital Saket (MAX-01) if not selected
+    const demoHosp = selectedHospital || REGISTERED_HOSPITALS[0]; // MAX-01
     if (!selectedHospital) {
-      const demoHosp = REGISTERED_HOSPITALS[0]; // MAX-01
       setSelectedHospital(demoHosp);
       setHospitalCodeInput(demoHosp.code);
     }
     if (activeTab === 'staff') {
+      setDoctorNameInput(prev => prev.trim() || 'Dr. Aditi Rao');
+      setDoctorDeptInput(prev => prev.trim() || demoHosp.departmentsList?.[0] || 'Internal Medicine');
+      setDoctorRoomInput(prev => prev.trim() || 'Chamber 204');
       setStaffMobile('9810011001');
       setStaffPin(['1', '2', '3', '4']);
     } else if (activeTab === 'lab') {
@@ -758,7 +746,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setLabBayId(departments[0]?.id || 'dept-pathology');
       setLabPin(['1', '2', '3', '4']);
     } else if (activeTab === 'pharmacy') {
-      const hospShort = selectedHospital?.shortName || REGISTERED_HOSPITALS[0].shortName;
+      const hospShort = demoHosp.shortName;
       setPharmName('Meera Kapoor');
       setPharmacyStationName(`${hospShort} Pharmacy`);
       setPharmPin(['1', '2', '3', '4']);
@@ -792,6 +780,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
+    const cleanDocName = doctorNameInput.trim();
+    if (!cleanDocName) {
+      setError(lang === 'hi' ? 'कृपया डॉक्टर का नाम दर्ज करें।' : 'Please enter your name.');
+      return;
+    }
     const cleaned = staffMobile.trim();
     if (!cleaned) {
       setError(lang === 'hi' ? 'कृपया पंजीकृत मोबाइल नंबर दर्ज करें।' : 'Please enter registered mobile number.');
@@ -803,6 +796,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
+    const resolvedDoctorRoom = doctorRoomInput.trim() || 'OPD Room 101';
+
     setLoading(true);
     try {
       const authRes = await authenticateStationBackend(selectedHospital.code, 'doctor', joinedPin);
@@ -811,9 +806,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
       const res = loginDoctor(
-        selectedHospital.doctorName || 'Dr. Attending Physician',
+        cleanDocName,
         selectedHospital.name,
-        selectedHospital.doctorRoom || 'Chamber 101',
+        resolvedDoctorRoom,
         staffMobile,
         undefined,
         joinedPin,
@@ -823,6 +818,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (!res.success) {
         setError(res.error || 'Authentication failed.');
         return;
+      }
+      persistRecentHospital(selectedHospital);
+      try {
+        if (typeof localStorage !== 'undefined') {
+          if (staffRemember) {
+            localStorage.setItem(
+              'qcare_staff_profile',
+              JSON.stringify({
+                hospitalCode: selectedHospital.code,
+                doctorName: cleanDocName,
+                department: doctorDeptInput.trim(),
+                room: resolvedDoctorRoom,
+                mobile: cleaned,
+              })
+            );
+          } else {
+            localStorage.removeItem('qcare_staff_profile');
+          }
+        }
+      } catch {
+        // Ignore storage errors
       }
       if (authRes.ok) {
         const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
@@ -872,6 +888,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setError(res.error || 'Authentication failed.');
         return;
       }
+      persistRecentHospital(selectedHospital);
       if (authRes.ok) {
         const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
         if (snap) hydrateHospitalWorkspaceAction(snap);
@@ -919,6 +936,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setError(res.error || 'Authentication failed.');
         return;
       }
+      persistRecentHospital(selectedHospital);
       if (authRes.ok) {
         const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
         if (snap) hydrateHospitalWorkspaceAction(snap);
@@ -1081,148 +1099,185 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     displayName: `${d.name.split('(')[0].trim()} · ${d.location.room}`
   }));
 
+  const isPatientTrack = activeTab === 'patient';
+
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-white via-[#EBF5F3] via-35% to-[#B2DCD3] text-slate-900 font-sans selection:bg-teal-700 selection:text-white relative">
-      
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas-tinted)] text-[var(--text-primary)] font-sans selection:bg-[var(--accent-primary)] selection:text-white relative overflow-x-clip">
+
       {/* ==========================================
-          1. STATIC TOP HEADER (Blends seamlessly with page)
+          1. STICKY FADED-BLUR HEADER (Shared with LandingPage)
       ========================================== */}
-      <header className="flex-none h-14 sm:h-16 bg-white border-b border-slate-200 px-3 sm:px-8 flex items-center justify-between gap-2 z-30 transition-colors duration-150">
-        {/* Top Left: Back to Home + QCare Brand Mark */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
-          {onBackToHome && (
-            <button
-              type="button"
-              onClick={onBackToHome}
-              aria-label={lang === 'hi' ? 'होम पर वापस जाएं' : 'Back to Home'}
-              className="min-h-[38px] px-2 sm:px-3 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{lang === 'hi' ? 'होम' : 'Home'}</span>
-            </button>
-          )}
-          <img
-            src="/logo-glossy.png"
-            alt="Qcare"
-            className="h-7 sm:h-9 w-auto object-contain select-none shrink-0"
-          />
-        </div>
-
-        {/* Top Right: Contact Us, Translation Dropdown & Help Modal Trigger */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowContactModal(true)}
-            aria-label={lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}
-            className="min-h-[38px] px-2 sm:px-3 flex items-center gap-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 cursor-pointer transition-colors duration-150 rounded-lg"
-          >
-            <Building2 className="w-3.5 h-3.5 text-teal-700" />
-            <span className="sm:hidden">{lang === 'hi' ? 'अस्पताल जोड़ें' : 'Add Hospital'}</span>
-            <span className="hidden sm:inline">{lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}</span>
-          </button>
-          
-          {/* Translation Dropdown Trigger */}
-          <div className="relative" ref={langMenuRef}>
-            <button
-              type="button"
-              onClick={() => setShowLangMenu(prev => !prev)}
-              aria-label="Change language"
-              className="min-h-[38px] px-2 sm:px-3 py-1.5 flex items-center gap-1.5 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-medium text-slate-700 transition-colors duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-600/30 shadow-2xs"
-            >
-              <Globe className="w-3.5 h-3.5 text-slate-500" />
-              <span className="sm:hidden font-semibold text-slate-800">{lang === 'hi' ? 'हिं' : 'EN'}</span>
-              <span className="hidden sm:inline font-semibold text-slate-800">{lang === 'hi' ? 'हिंदी' : 'English'}</span>
-              <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${showLangMenu ? 'rotate-180' : ''}`} />
-            </button>
-
-            {showLangMenu && (
-              <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50 animate-fadeIn">
-                <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                  {lang === 'hi' ? 'भाषा चुनें' : 'Select Language'}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleLanguageChange('en')}
-                  className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer ${
-                    lang === 'en' ? 'text-teal-800 font-bold bg-teal-50/60' : 'text-slate-700'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span>English</span>
-                    <span className="text-[10px] text-slate-400">(Default)</span>
-                  </span>
-                  {lang === 'en' && <Check className="w-3.5 h-3.5 text-teal-700" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLanguageChange('hi')}
-                  className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer ${
-                    lang === 'hi' ? 'text-teal-800 font-bold bg-teal-50/60' : 'text-slate-700'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span>हिंदी</span>
-                    <span className="text-[10px] text-slate-400">(Hindi)</span>
-                  </span>
-                  {lang === 'hi' && <Check className="w-3.5 h-3.5 text-teal-700" />}
-                </button>
-              </div>
+      <header className="qc-sticky-header sticky top-0 z-[70]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+          {/* Top Left: Back to Home + QCare Brand Mark */}
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
+            {onBackToHome && (
+              <button
+                type="button"
+                onClick={onBackToHome}
+                aria-label={lang === 'hi' ? 'होम पर वापस जाएं' : 'Back to Home'}
+                className="qc-header-pill !px-2 sm:!px-3.5 !py-2 !min-h-[40px] !text-xs inline-flex items-center gap-1.5 shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{lang === 'hi' ? 'होम' : 'Home'}</span>
+              </button>
             )}
+            <img
+              src="/logo-glossy.png"
+              alt="QCare"
+              className="h-5 sm:h-8 w-auto object-contain select-none shrink-0"
+            />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowHelpModal(true)}
-            aria-label={lang === 'hi' ? 'सहायता' : 'Help'}
-            className="min-h-[38px] px-2 sm:px-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-teal-700 cursor-pointer transition-colors duration-150 rounded-lg hover:bg-slate-100/80"
-          >
-            <HelpCircle className="w-4 h-4 text-teal-700" />
-            <span className="hidden sm:inline">{lang === 'hi' ? 'सहायता' : 'Help'}</span>
-          </button>
+          {/* Top Right: Clean Track Switcher, Hospital Onboarding & Language */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab(isPatientTrack ? 'staff' : 'patient');
+                setError('');
+                setPatientMatches([]);
+              }}
+              className="qc-header-pill !px-2.5 sm:!px-4 !py-1.5 sm:!py-2 !min-h-[38px] sm:!min-h-[40px] !text-[11px] sm:!text-xs !border-[var(--border-tint)] !bg-[var(--bg-canvas-tinted)]/70 !text-[var(--accent-primary)]"
+            >
+              {isPatientTrack
+                ? (lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login')
+                : (lang === 'hi' ? 'मरीज़ पोर्टल' : 'Patient Portal')}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowContactModal(true)}
+              aria-label={lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}
+              className="hidden md:inline-flex qc-header-pill !px-3.5 !py-2 !min-h-[40px] !text-xs items-center gap-1.5"
+            >
+              <Building2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span>{lang === 'hi' ? 'अस्पताल जोड़ें' : 'Add Hospital'}</span>
+            </button>
+
+            {/* Translation Dropdown Trigger */}
+            <div className="relative" ref={langMenuRef}>
+              <button
+                type="button"
+                onClick={() => setShowLangMenu(prev => !prev)}
+                aria-label="Change language"
+                className="min-h-[38px] sm:min-h-[40px] px-2 sm:px-3 py-1.5 flex items-center gap-1 sm:gap-1.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)]/25"
+              >
+                <Globe className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+                <span className="sm:hidden">{lang === 'hi' ? 'हिं' : 'EN'}</span>
+                <span className="hidden sm:inline">{lang === 'hi' ? 'हिंदी' : 'EN'}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform ${showLangMenu ? 'rotate-180' : ''}`} />
+              </button>
+
+              {showLangMenu && (
+                <div className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-50 animate-fadeIn">
+                  <div className="px-3 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                    {lang === 'hi' ? 'भाषा चुनें' : 'Select Language'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleLanguageChange('en')}
+                    className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer ${
+                      lang === 'en' ? 'text-teal-800 font-bold bg-teal-50/60' : 'text-slate-700'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>English</span>
+                      <span className="text-[10px] text-slate-400">(Default)</span>
+                    </span>
+                    {lang === 'en' && <Check className="w-3.5 h-3.5 text-teal-700" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleLanguageChange('hi')}
+                    className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer ${
+                      lang === 'hi' ? 'text-teal-800 font-bold bg-teal-50/60' : 'text-slate-700'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span>हिंदी</span>
+                      <span className="text-[10px] text-slate-400">(Hindi)</span>
+                    </span>
+                    {lang === 'hi' && <Check className="w-3.5 h-3.5 text-teal-700" />}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowHelpModal(true)}
+              aria-label={lang === 'hi' ? 'सहायता' : 'Help'}
+              className="hidden sm:inline-flex min-h-[40px] min-w-[40px] px-2 items-center justify-center text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer transition-colors duration-150 rounded-full hover:bg-[var(--bg-canvas)]"
+            >
+              <HelpCircle className="w-4 h-4 text-[var(--accent-primary)]" />
+              <span className="hidden lg:inline ml-1.5">{lang === 'hi' ? 'सहायता' : 'Help'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {/* ==========================================
-          CONTINUOUS CLINICAL BULLETIN (Anti-Vibe Coded: Zero Pills, Zero Emojis, Pure Editorial Typography)
+          2. TOP-ALIGNED TWO-COLUMN STAGE (Zero Vertical Push So Login Button Is Visible Immediately)
       ========================================== */}
-      <div className="flex-none h-7 sm:h-8 bg-white/60 backdrop-blur-xs border-b border-slate-200/50 px-4 sm:px-6 flex items-center overflow-hidden z-20 group select-none text-slate-600">
-        <div className="flex items-center shrink-0 pr-3.5 border-r border-slate-200/80 text-[10px] font-bold tracking-widest text-slate-400 uppercase font-sans">
-          <span>{lang === 'hi' ? 'सूचना' : 'Notice'}</span>
+      <main className="flex-1 relative px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8">
+        {/* Decorative Rounded White Canopy Backing (Tinted Clinical Surface Below) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-52 sm:h-60 bg-[var(--bg-surface)] rounded-b-[2rem] sm:rounded-b-[3rem] border-b border-[var(--border-tint)] shadow-[0_14px_34px_-26px_rgba(16,42,67,0.12)] overflow-hidden"
+        >
+          <QCareDotPattern
+            width={22}
+            height={22}
+            cr={1.05}
+            className="opacity-60 [mask-image:radial-gradient(ellipse_at_70%_35%,white_15%,transparent_76%)]"
+          />
         </div>
-        
-        <div className="flex-1 overflow-hidden relative h-full flex items-center pl-3.5">
-          <div className="flex items-center gap-8 whitespace-nowrap animate-marquee group-hover:[animation-play-state:paused] cursor-default">
-            {QCARE_TICKER_UPDATES.map((item, idx) => (
-              <span key={`ticker-1-${idx}`} className="inline-flex items-center gap-2.5 text-slate-600 text-xs font-normal">
-                <span className="font-semibold text-slate-800">{item.title[lang]}:</span>
-                <span className="text-slate-600">{item.desc[lang]}</span>
-                <span className="text-slate-300 font-light select-none ml-2">—</span>
-              </span>
-            ))}
-            {/* Duplicate for seamless infinite loop */}
-            {QCARE_TICKER_UPDATES.map((item, idx) => (
-              <span key={`ticker-2-${idx}`} className="inline-flex items-center gap-2.5 text-slate-600 text-xs font-normal">
-                <span className="font-semibold text-slate-800">{item.title[lang]}:</span>
-                <span className="text-slate-600">{item.desc[lang]}</span>
-                <span className="text-slate-300 font-light select-none ml-2">—</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
 
-      {/* ==========================================
-          2. MAIN STAGE (RESPONSIVE: DESKTOP 2-COL, MOBILE 1-COL)
-      ========================================== */}
-      <main className="flex-1 overflow-y-auto flex items-center justify-center px-4 sm:px-6 lg:px-8 pt-2 pb-16 sm:py-4">
-        <div className="w-full max-w-[1100px] my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-center">
-          
+        <div className="relative z-10 w-full max-w-[1140px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-9 items-start">
+
           {/* ==========================================
-              LEFT PANEL: 3D SPRING STACKED PHOTO DECK
+              LEFT PANEL: HEADLINE + REAL HOSPITAL VISUAL + PROPER HOSPITAL SELECTION
           ========================================== */}
-          <div className="flex lg:flex lg:col-span-7 h-full flex-col justify-center order-2 lg:order-1">
+          <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
+            {/* Compact Desktop Canopy Title (Hidden above mobile form so mobile lands directly on inputs) */}
+            <div className="hidden lg:block max-w-xl pb-1">
+              <QCareShinyText className="text-[11px] font-bold tracking-[0.18em] uppercase">
+                {isPatientTrack
+                  ? (lang === 'hi' ? 'मरीज़ स्वयं-सेवा पोर्टल' : 'Patient OPD & Reports')
+                  : (lang === 'hi' ? 'अस्पताल क्लिनिकल डेस्क' : 'Hospital Clinical Staff')}
+              </QCareShinyText>
+
+              <QCareTextEffect
+                key={`${activeTab}-${patientSubMode}-${lang}`}
+                as="h1"
+                className="text-[1.95rem] font-extrabold text-[var(--sidebar-bg)] tracking-tight leading-[1.15] mt-1.5 text-balance"
+              >
+                {isPatientTrack
+                  ? (patientSubMode === 'register'
+                      ? (lang === 'hi' ? 'नया ओपीडी पंजीकरण और पास बनाएं' : 'Register for your OPD visit & pass.')
+                      : (lang === 'hi' ? 'अपना लाइव टोकन और रिपोर्ट देखें' : 'Track your OPD token & test reports.'))
+                  : activeTab === 'lab'
+                    ? (lang === 'hi' ? 'लैब जाँच काउंटर साइन इन' : 'Lab test counter & report entry.')
+                    : activeTab === 'pharmacy'
+                      ? (lang === 'hi' ? 'फार्मेसी काउंटर साइन इन' : 'Hospital pharmacy & medicine issue.')
+                      : (lang === 'hi' ? 'डॉक्टर ओपीडी एवं रिसेप्शन लॉगिन' : 'Doctor OPD & consultation sign in.')}
+              </QCareTextEffect>
+
+              <p className="text-sm text-[var(--text-secondary)] leading-[1.55] max-w-prose mt-1.5">
+                {isPatientTrack
+                  ? (lang === 'hi'
+                      ? 'अस्पताल चुनें, ओपीडी पास बनाएं या अपना मौजूदा टोकन खोलें।'
+                      : 'Choose your hospital to register or track your live OPD token and lab reports.')
+                  : (lang === 'hi'
+                      ? 'अपना अस्पताल और क्लिनिकल डेस्क चुनकर तुरंत लॉगिन करें।'
+                      : 'Select your hospital and enter your workstation details to get started.')}
+              </p>
+            </div>
+
+            {/* Real Hospital Photography Frame synced smoothly to active portal mode */}
             {customImage ? (
-              <div className="w-full aspect-[16/10] rounded-2xl border border-slate-200/90 bg-slate-900 shadow-md overflow-hidden relative">
+              <div className="w-full aspect-[16/9] rounded-2xl border border-[var(--border-tint)] bg-[var(--bg-surface)] shadow-sm overflow-hidden">
                 <img
                   src={customImage}
                   alt="Hospital Operations"
@@ -1231,117 +1286,204 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 />
               </div>
             ) : (
-              <QCarePhotoGallery frames={LOGIN_GALLERY_FRAMES} lang={lang} />
+              <div className="rounded-2xl border border-[var(--border-tint)] bg-[var(--bg-surface)] shadow-[0_12px_30px_-20px_rgba(16,42,67,0.16)] overflow-hidden">
+                <QCareTransitionPanel
+                  activeIndex={
+                    isPatientTrack
+                      ? (patientSubMode === 'register' ? 0 : 1)
+                      : activeTab === 'lab'
+                        ? 2
+                        : activeTab === 'pharmacy'
+                          ? 3
+                          : 0
+                  }
+                >
+                  {[
+                    {
+                      src: '/carousel/carousel_1.jpg',
+                      title: isPatientTrack
+                        ? (lang === 'hi' ? 'OPD पंजीकरण एवं मरीज़ पास' : 'OPD Registration & Patient Pass')
+                        : (lang === 'hi' ? 'डॉक्टर परामर्श एवं OPD कतार' : 'Outpatient Doctor Consultation'),
+                    },
+                    {
+                      src: '/carousel/carousel_2.jpg',
+                      title: lang === 'hi' ? 'लाइव जाँच कतार व कमरा मार्गदर्शन' : 'Diagnostic Queue & Test Rooms',
+                    },
+                    {
+                      src: '/carousel/carousel_3.jpg',
+                      title: lang === 'hi' ? 'लैब सैंपल एवं रिपोर्ट प्रविष्टि' : 'Diagnostic Lab Counter & Reports',
+                    },
+                    {
+                      src: '/carousel/carousel_4.jpg',
+                      title: lang === 'hi' ? 'अस्पताल फार्मेसी दवा वितरण' : 'Hospital Pharmacy Dispensing',
+                    },
+                  ].map((slide) => (
+                    <div key={slide.src} className="relative aspect-[16/8.2] bg-slate-900">
+                      <img
+                        src={slide.src}
+                        alt={slide.title}
+                        className="w-full h-full object-cover select-none"
+                        draggable={false}
+                      />
+                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent" />
+                      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between gap-2 text-white">
+                        <span className="text-xs font-semibold tracking-tight truncate">{slide.title}</span>
+                        {selectedHospital && (
+                          <span className="text-[11px] font-bold tracking-wider uppercase text-teal-300 tabular-nums shrink-0">
+                            {selectedHospital.code}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </QCareTransitionPanel>
+              </div>
             )}
+
+            {/* Proper Interactive Hospital Selector & Honest Campus Overview */}
+            <QCareBlurFade delay={0.12}>
+              <QCareMagicCard className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-tint)] p-4 sm:p-5 space-y-3.5 shadow-[0_10px_28px_-20px_rgba(16,42,67,0.12)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
+                      {lang === 'hi' ? 'अस्पताल चयन' : 'Hospital Selection'}
+                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-[var(--sidebar-bg)] mt-0.5">
+                      {selectedHospital
+                        ? selectedHospital.name
+                        : (lang === 'hi' ? 'नाम, शहर या कोड से अस्पताल चुनें' : 'Find or pick your hospital below')}
+                    </h3>
+                  </div>
+                  {selectedHospital && (
+                    <button
+                      type="button"
+                      onClick={handleClearHospital}
+                      className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent-primary)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-canvas)] transition-colors cursor-pointer shrink-0"
+                    >
+                      {lang === 'hi' ? 'बदलें' : 'Switch'}
+                    </button>
+                  )}
+                </div>
+
+                <QCareHospitalSearchBar
+                  compact
+                  showQuickChips
+                  recentHospital={recentHospital}
+                  selectedHospital={selectedHospital}
+                  controlledQuery={hospitalCodeInput}
+                  onQueryChange={handleHospitalCodeChange}
+                  onSelectHospital={handleSelectHospital}
+                  onClear={handleClearHospital}
+                  lang={lang}
+                />
+
+                {selectedHospital && (
+                  <div className="pt-2.5 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                      <span className="text-[var(--text-secondary)] leading-snug">{selectedHospital.address}</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                      <span className="text-[var(--text-primary)] font-medium tabular-nums">
+                        {selectedHospital.opdTimings || 'Mon – Sat · 08:30 AM – 04:30 PM'}
+                      </span>
+                    </div>
+                    {(selectedHospital.departmentsList?.length || 0) > 0 && (
+                      <div className="sm:col-span-2 text-[11px] text-[var(--text-secondary)]">
+                        <span className="font-semibold text-[var(--sidebar-bg)]">
+                          {selectedHospital.departmentsList?.length} {lang === 'hi' ? 'विभाग:' : 'Departments:'}
+                        </span>{' '}
+                        {selectedHospital.departmentsList?.slice(0, 5).join(' · ')}
+                        {(selectedHospital.departmentsList?.length || 0) > 5
+                          ? ` +${(selectedHospital.departmentsList?.length || 0) - 5}`
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </QCareMagicCard>
+            </QCareBlurFade>
           </div>
 
           {/* ==========================================
-              RIGHT PANEL: CLEAN SIGN-IN CARD
+              RIGHT PANEL: TOP-ALIGNED SYSTEMATIZED AUTH CARD (Immediate CTA Above Fold)
           ========================================== */}
-          <div className="w-full lg:col-span-5 h-full flex flex-col justify-center order-1 lg:order-2">
-            <div className="w-full max-w-[420px] mx-auto bg-white/95 backdrop-blur-sm border border-slate-200/90 rounded-2xl shadow-xl shadow-slate-200/40 p-5 sm:p-6 flex flex-col">
-              
-              {/* Tabs: Underline style */}
-              <div className="flex border-b border-slate-200 mb-3.5 overflow-x-auto no-scrollbar" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'staff'}
-                  onClick={() => {
-                    setActiveTab('staff');
-                    setError('');
-                  }}
-                  className={`flex-1 pb-2.5 px-1 text-xs sm:text-[13px] font-semibold tracking-tight transition-colors duration-150 relative cursor-pointer whitespace-nowrap ${
-                    activeTab === 'staff'
-                      ? 'text-teal-800'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {lang === 'hi' ? 'डॉक्टर' : 'Doctor & Staff'}
-                  {activeTab === 'staff' && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-700 rounded-full" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'lab'}
-                  onClick={() => {
-                    setActiveTab('lab');
-                    setError('');
-                  }}
-                  className={`flex-1 pb-2.5 px-1 text-xs sm:text-[13px] font-semibold tracking-tight transition-colors duration-150 relative cursor-pointer whitespace-nowrap ${
-                    activeTab === 'lab'
-                      ? 'text-teal-800'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {lang === 'hi' ? 'लैब' : 'Lab Tech'}
-                  {activeTab === 'lab' && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-700 rounded-full" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'pharmacy'}
-                  onClick={() => {
-                    setActiveTab('pharmacy');
-                    setError('');
-                  }}
-                  className={`flex-1 pb-2.5 px-1 text-xs sm:text-[13px] font-semibold tracking-tight transition-colors duration-150 relative cursor-pointer whitespace-nowrap ${
-                    activeTab === 'pharmacy'
-                      ? 'text-teal-800'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {lang === 'hi' ? 'फार्मेसी' : 'Pharmacy'}
-                  {activeTab === 'pharmacy' && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-700 rounded-full" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'patient'}
-                  onClick={() => {
-                    setActiveTab('patient');
-                    setError('');
-                    setPatientMatches([]);
-                  }}
-                  className={`flex-1 pb-2.5 px-1 text-xs sm:text-[13px] font-semibold tracking-tight transition-colors duration-150 relative cursor-pointer whitespace-nowrap ${
-                    activeTab === 'patient'
-                      ? 'text-teal-800'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {lang === 'hi' ? 'मरीज' : 'Patient'}
-                  {activeTab === 'patient' && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-700 rounded-full" />
-                  )}
-                </button>
+          <div className="w-full lg:col-span-6 order-1 lg:order-2">
+            {/* Compact Mobile Title above card */}
+            <div className="lg:hidden mb-3">
+              <div className="text-[11px] font-bold tracking-[0.16em] uppercase text-[var(--accent-primary)]">
+                {isPatientTrack
+                  ? (lang === 'hi' ? 'मरीज़ पोर्टल' : 'Patient OPD & Reports')
+                  : (lang === 'hi' ? 'स्टाफ वर्कस्टेशन' : 'Hospital Clinical Staff')}
               </div>
+              <p className="text-xl font-extrabold text-[var(--sidebar-bg)] tracking-tight leading-tight mt-0.5">
+                {isPatientTrack
+                  ? (patientSubMode === 'register'
+                      ? (lang === 'hi' ? 'नया ओपीडी पंजीकरण' : 'Register for your OPD visit.')
+                      : (lang === 'hi' ? 'अपना लाइव पास देखें' : 'Track your OPD token & reports.'))
+                  : activeTab === 'lab'
+                    ? (lang === 'hi' ? 'लैब काउंटर लॉगिन' : 'Lab test counter sign in.')
+                    : activeTab === 'pharmacy'
+                      ? (lang === 'hi' ? 'फार्मेसी काउंटर लॉगिन' : 'Pharmacy workstation sign in.')
+                      : (lang === 'hi' ? 'डॉक्टर ओपीडी लॉगिन' : 'Doctor OPD sign in.')}
+              </p>
+            </div>
 
-              {/* Title Header */}
-              <div className="mb-3">
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight text-balance leading-tight">
-                  {activeTab === 'staff' && (lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login')}
-                  {activeTab === 'lab' && (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
-                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Pharmacy')}
-                  {activeTab === 'patient' && (patientSubMode === 'register' ? (lang === 'hi' ? 'नया मरीज़ पंजीकरण' : 'New Patient Registration') : (lang === 'hi' ? 'अपना पास देखें' : 'Track My Pass'))}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5 max-w-prose">
-                  {activeTab === 'staff' && (lang === 'hi' ? 'ड्यूटी डॉक्टर एवं रिसेप्शन डेस्क' : 'Doctor and OPD reception access')}
-                  {activeTab === 'lab' && (lang === 'hi' ? 'जाँच कक्ष टोकन व रिपोर्ट प्रविष्टि' : 'Call tokens and enter test results')}
-                  {activeTab === 'pharmacy' && (lang === 'hi' ? 'डॉक्टर की पर्ची देखकर दवा वितरण' : 'Check signed prescriptions and medicine collection')}
-                  {activeTab === 'patient' && (patientSubMode === 'register'
-                    ? (lang === 'hi' ? 'अपने अस्पताल का OPD टोकन व मरीज़ पास पाएं' : 'Register for your OPD token and patient pass')
-                    : (lang === 'hi' ? 'अपना टोकन, अगला जाँच कक्ष और रिपोर्ट देखें' : 'View your OPD token, next test room and reports'))}
-                </p>
-              </div>
+            <div className="relative w-full max-w-[490px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl shadow-[0_18px_40px_-20px_rgba(16,42,67,0.16)] p-4 sm:p-5 flex flex-col">
+                <QCareShineBorder borderWidth={1.5} className="rounded-3xl" />
+
+                {/* Track-Scoped Smooth Spring Tabs (Never mix Patient & Staff in the same tab strip) */}
+                {isPatientTrack ? (
+                  <QCareSlidingTabs<'lookup' | 'register'>
+                    ariaLabel={lang === 'hi' ? 'मरीज़ पोर्टल विकल्प' : 'Patient Portal Mode'}
+                    value={patientSubMode}
+                    onChange={(nextMode) => {
+                      setPatientSubMode(nextMode);
+                      setError('');
+                    }}
+                    className="mb-3.5"
+                    items={[
+                      { id: 'lookup', label: lang === 'hi' ? 'मेरा पास देखें' : 'Track My Pass' },
+                      { id: 'register', label: lang === 'hi' ? 'नया पंजीकरण' : 'New Patient' },
+                    ]}
+                  />
+                ) : (
+                  <QCareSlidingTabs<'staff' | 'lab' | 'pharmacy'>
+                    ariaLabel={lang === 'hi' ? 'अस्पताल स्टाफ कार्यक्षेत्र' : 'Staff Workstation'}
+                    value={activeTab === 'lab' || activeTab === 'pharmacy' ? activeTab : 'staff'}
+                    onChange={(nextRole) => {
+                      setActiveTab(nextRole);
+                      setError('');
+                    }}
+                    className="mb-3.5"
+                    items={[
+                      { id: 'staff', label: lang === 'hi' ? 'डॉक्टर ओपीडी' : 'Doctor OPD' },
+                      { id: 'lab', label: lang === 'hi' ? 'लैब काउंटर' : 'Lab Counter' },
+                      { id: 'pharmacy', label: lang === 'hi' ? 'फार्मेसी' : 'Pharmacy' },
+                    ]}
+                  />
+                )}
+
+                {/* Generous Uncrowded Card Heading */}
+                <div className="mb-3.5 space-y-1">
+                  <h2 className="text-lg sm:text-xl font-bold text-[var(--sidebar-bg)] tracking-tight text-balance leading-tight">
+                    {activeTab === 'staff' && (lang === 'hi' ? 'डॉक्टर ओपीडी लॉगिन' : 'Doctor OPD Sign In')}
+                    {activeTab === 'lab' && (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
+                    {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Pharmacy')}
+                    {activeTab === 'patient' && (patientSubMode === 'register'
+                      ? (lang === 'hi' ? 'नया मरीज़ पंजीकरण' : 'New Patient Registration')
+                      : (lang === 'hi' ? 'अपना मरीज़ पास खोलें' : 'Track My Pass'))}
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-prose">
+                    {activeTab === 'staff' && (lang === 'hi' ? 'अस्पताल चुनें, अपना नाम, कक्ष (वैकल्पिक) और 4-अंकों का पिन डालें।' : 'Select hospital, enter your name, chamber (optional), and 4-digit PIN.')}
+                    {activeTab === 'lab' && (lang === 'hi' ? 'जाँच कक्ष चुनें और 4-अंकों का स्टाफ पिन दर्ज करें।' : 'Select your diagnostic room and enter staff credentials.')}
+                    {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मासिस्ट नाम और काउंटर पिन दर्ज करें।' : 'Enter pharmacist details and verify prescriptions.')}
+                    {activeTab === 'patient' && (patientSubMode === 'register'
+                      ? (lang === 'hi' ? 'अस्पताल चुनकर अपनी बेसिक जानकारी भरें।' : 'Choose your hospital and fill in your visit details.')
+                      : (lang === 'hi' ? 'टोकन नंबर या मोबाइल से लाइव स्थिति देखें।' : 'Enter your receipt token or registered mobile number.'))}
+                  </p>
+                </div>
 
               {/* Inline Error */}
               {error && (
@@ -1351,191 +1493,105 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {/* ==========================================
-                  HOSPITAL / CENTER SELECTION (Staff, Lab, Pharmacy, and New Patient Registration)
+                  SCALABLE HOSPITAL SEARCH SELECTOR (Handles 6 to 1,800+ Hospitals)
               ========================================== */}
               {(activeTab !== 'patient' || patientSubMode === 'register') && (
-                <div className="mb-3 relative" ref={hospitalMenuRef}>
+                <div className="mb-3.5">
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-teal-700" />
+                      <Building2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
                       <span>{lang === 'hi' ? 'अस्पताल / केंद्र' : 'Hospital / Center'}</span>
                     </label>
-                    <span className="text-[10px] text-slate-400 font-medium">
-                      {lang === 'hi' ? 'चुनें या कोड लिखें' : 'Select or type code'}
-                    </span>
+                    {selectedHospital ? (
+                      <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
+                        {selectedHospital.shortName} · {selectedHospital.code}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        {lang === 'hi' ? 'नाम या कोड खोजें' : 'Search name, city, or code'}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {/* Main Premium Custom Dropdown Trigger */}
-                    <div className="relative flex-1 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => setIsHospitalMenuOpen(prev => !prev)}
-                        aria-expanded={isHospitalMenuOpen}
-                        aria-label="Select hospital"
-                        className={`w-full h-11 pl-3 bg-white border rounded-xl flex items-center justify-between transition-[border-color,background-color,box-shadow] duration-150 cursor-pointer shadow-xs text-left ${
-                          selectedHospital ? 'pr-14' : 'pr-9'
-                        } ${
-                          !selectedHospital && error
-                            ? 'border-amber-400 bg-amber-50/20 ring-2 ring-amber-400/20'
-                            : selectedHospital
-                              ? 'border-teal-600/70 bg-teal-50/15 ring-1 ring-teal-600/20'
-                              : 'border-slate-300 hover:border-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0 pr-1">
-                          {selectedHospital ? (
-                            <>
-                              <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-teal-700 text-white text-[10px] tabular-nums font-bold">
-                                {selectedHospital.code}
-                              </span>
-                              <div className="truncate">
-                                <span className="text-xs sm:text-[13px] font-semibold text-slate-900 block truncate">
-                                  {selectedHospital.name}
-                                </span>
-                                <span className="text-[10px] text-slate-500 block truncate">
-                                  {selectedHospital.city} • {selectedHospital.shortName}
-                                </span>
-                              </div>
-                            </>
-                          ) : (
-                            <span className="text-xs sm:text-[13px] text-slate-400 font-normal truncate">
-                              {lang === 'hi' ? 'अस्पताल / डायग्नोस्टिक सेंटर चुनें...' : 'Select Hospital / Center...'}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                        {selectedHospital && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleClearHospital();
-                            }}
-                            title="Clear hospital selection"
-                            aria-label="Clear hospital selection"
-                            className="pointer-events-auto w-5 h-5 rounded-full hover:bg-slate-200/70 text-slate-400 hover:text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        )}
-                        <ChevronDown
-                          className={`w-4 h-4 text-slate-400 transition-transform ${
-                            isHospitalMenuOpen ? 'rotate-180 text-teal-700' : ''
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Hybrid Quick Code Input (Auto-detects when typing 'MAX-01', 'max 01', etc.) */}
-                    <div className="w-28 sm:w-32 shrink-0">
-                      <input
-                        type="text"
-                        value={hospitalCodeInput}
-                        onChange={e => handleHospitalCodeChange(e.target.value)}
-                        placeholder="MAX-01"
-                        title={lang === 'hi' ? 'अस्पताल कोड लिखें (उदा. MAX-01)' : 'Type hospital code (e.g. MAX-01)'}
-                        className={`w-full h-11 px-2.5 text-center text-base md:text-xs tabular-nums font-bold uppercase rounded-xl border bg-white shadow-xs outline-none transition-colors duration-150 ${
-                          selectedHospital
-                            ? 'border-teal-600 bg-teal-50/20 text-teal-900 font-bold focus:ring-2 focus:ring-teal-500/20'
-                            : 'border-slate-300 text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Floating Dropdown Menu Panel (Anti-Vibe Coded, Compact & Contained) */}
-                  {isHospitalMenuOpen && (
-                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-xl border border-slate-200/90 z-50 animate-fadeIn max-h-[220px] flex flex-col overflow-hidden ring-1 ring-black/5">
-                      
-                      {/* Quick Search & Code Filter inside Menu */}
-                      <div className="p-2 border-b border-slate-100 bg-white shrink-0">
-                        <div className="flex items-center gap-2 px-2.5 h-8 bg-slate-50 border border-slate-200 rounded-lg focus-within:border-teal-600 focus-within:bg-white transition-colors duration-150">
-                          <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          <input
-                            type="text"
-                            autoFocus
-                            value={hospitalSearchQuery}
-                            onChange={e => setHospitalSearchQuery(e.target.value)}
-                            placeholder={lang === 'hi' ? 'अस्पताल या कोड खोजें (उदा. MAX-01)...' : 'Search hospital or code (e.g. MAX-01)...'}
-                            className="w-full text-base md:text-xs bg-transparent outline-none text-slate-900 placeholder:text-slate-400"
-                          />
-                          {hospitalSearchQuery && (
-                            <button
-                              type="button"
-                              onClick={() => setHospitalSearchQuery('')}
-                              className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* 6 Hospital Options List */}
-                      <div className="overflow-y-auto p-1.5 space-y-0.5 flex-1 divide-y divide-slate-50">
-                        {filteredHospitals.length === 0 ? (
-                          <div className="py-5 text-center text-xs text-slate-400 font-medium">
-                            {lang === 'hi' ? 'कोई अस्पताल नहीं मिला' : 'No matching hospital found'}
-                          </div>
-                        ) : (
-                          filteredHospitals.map(hosp => {
-                            const isSelected = selectedHospital?.id === hosp.id;
-                            return (
-                              <button
-                                key={hosp.id}
-                                type="button"
-                                onClick={() => handleSelectHospital(hosp)}
-                                className={`w-full text-left px-2.5 py-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-between gap-2.5 ${
-                                  isSelected
-                                    ? 'bg-teal-50 border border-teal-200/90 text-teal-950 font-semibold shadow-2xs'
-                                    : 'hover:bg-slate-50 border border-transparent text-slate-800'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-xs font-semibold text-slate-900 truncate block">
-                                      {hosp.name}
-                                    </span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                                    {hosp.locality ? `${hosp.locality}, ${hosp.city}` : hosp.address}
-                                  </p>
-                                </div>
-
-                                <div className="flex items-center gap-1.5 shrink-0 ml-1">
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded-md text-[10px] tabular-nums font-bold ${
-                                      isSelected
-                                        ? 'bg-teal-700 text-white'
-                                        : 'bg-slate-100 text-slate-700 border border-slate-200/80'
-                                    }`}
-                                  >
-                                    {hosp.code}
-                                  </span>
-                                  {isSelected && <Check className="w-3.5 h-3.5 text-teal-700 shrink-0" />}
-                                </div>
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  <QCareHospitalSearchBar
+                    compact
+                    showQuickChips
+                    recentHospital={recentHospital}
+                    selectedHospital={selectedHospital}
+                    controlledQuery={hospitalCodeInput}
+                    onQueryChange={handleHospitalCodeChange}
+                    onSelectHospital={handleSelectHospital}
+                    onClear={handleClearHospital}
+                    lang={lang}
+                  />
                 </div>
               )}
 
-              {/* Form Content: Staff */}
+              {/* Form Content: Staff (Doctor enters their own identity & department) */}
               {activeTab === 'staff' && (
-                <form onSubmit={handleStaffSubmit} className="space-y-3">
+                <form onSubmit={handleStaffSubmit} className="space-y-2.5">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                      {lang === 'hi' ? 'आपका नाम (डॉक्टर)' : 'Doctor Name *'}
+                    </label>
+                    <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
+                      <input
+                        type="text"
+                        value={doctorNameInput}
+                        onChange={e => setDoctorNameInput(e.target.value)}
+                        placeholder={lang === 'hi' ? 'जैसे डॉ. अदिति राव' : 'e.g. Dr. Aditi Rao'}
+                        className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
+                      />
+                      <span className="qc-underline-bar" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                        {lang === 'hi' ? 'विभाग' : 'Department'}
+                      </label>
+                      <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
+                        <input
+                          type="text"
+                          list="qcare-hospital-depts"
+                          value={doctorDeptInput}
+                          onChange={e => setDoctorDeptInput(e.target.value)}
+                          placeholder={selectedHospital?.departmentsList?.[0] || 'Internal Medicine'}
+                          className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
+                        />
+                        <datalist id="qcare-hospital-depts">
+                          {(selectedHospital?.departmentsList || []).map(dept => (
+                            <option key={dept} value={dept} />
+                          ))}
+                        </datalist>
+                        <span className="qc-underline-bar" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                        {lang === 'hi' ? 'ओपीडी कक्ष' : 'OPD Chamber'}
+                      </label>
+                      <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
+                        <input
+                          type="text"
+                          value={doctorRoomInput}
+                          onChange={e => setDoctorRoomInput(e.target.value)}
+                          placeholder={lang === 'hi' ? 'जैसे चैंबर 204' : 'e.g. Chamber 204'}
+                          className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
+                        />
+                        <span className="qc-underline-bar" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
                       {lang === 'hi' ? 'पंजीकृत मोबाइल' : 'Registered mobile'}
                     </label>
-                    <div className="flex rounded-xl border border-slate-300 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-500/20 bg-white overflow-hidden shadow-xs">
-                      <span className="inline-flex items-center px-3.5 bg-slate-50 text-slate-600 font-semibold text-sm border-r border-slate-300">
+                    <div className="qc-underline-wrap relative flex rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
+                      <span className="inline-flex items-center px-3 bg-slate-50 text-slate-600 font-semibold text-xs border-r border-slate-300">
                         +91
                       </span>
                       <input
@@ -1544,8 +1600,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         value={staffMobile}
                         onChange={e => setStaffMobile(e.target.value.replace(/\D/g, ''))}
                         placeholder="98100 11001"
-                        className="w-full h-10 px-3 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
+                        className="w-full h-10 px-3 text-base md:text-sm tabular-nums text-slate-900 bg-transparent outline-none font-medium"
                       />
+                      <span className="qc-underline-bar" />
                     </div>
                   </div>
 
@@ -1556,10 +1613,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onToggleShow={() => setStaffShowPin(prev => !prev)}
                     disabled={loading}
                     lang={lang}
+                    autoFocusFirst={false}
                   />
 
                   <div className="flex items-center justify-between pt-0.5">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <label className="flex items-center gap-2 cursor-pointer select-none min-h-[36px]">
                       <input
                         type="checkbox"
                         checked={staffRemember}
@@ -1574,7 +1632,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <button
                       type="button"
                       onClick={handleDemoFill}
-                      className="text-xs font-medium text-teal-700 hover:text-teal-900 cursor-pointer flex items-center gap-1"
+                      className="min-h-[36px] text-xs font-semibold text-teal-700 hover:text-teal-900 cursor-pointer flex items-center gap-1"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>{lang === 'hi' ? 'डेमो भरें' : 'Demo fill'}</span>
@@ -1697,43 +1755,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               {/* Form Content: Patient (Existing Pass Lookup + New Patient Self-Registration) */}
               {activeTab === 'patient' && (
                 <div className="space-y-3">
-                  {/* Segmented Mode Switcher (Adapted from uiverse-galaxy Radio-buttons) */}
-                  <div
-                    role="group"
-                    aria-label="Patient portal mode"
-                    className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPatientSubMode('lookup');
-                        setError('');
-                      }}
-                      className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors duration-150 ${
-                        patientSubMode === 'lookup'
-                          ? 'bg-white text-teal-800 shadow-xs border border-slate-200/80'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {lang === 'hi' ? 'मौजूदा पास' : 'Existing Pass'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPatientSubMode('register');
-                        setError('');
-                      }}
-                      className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-1 transition-colors duration-150 ${
-                        patientSubMode === 'register'
-                          ? 'bg-white text-teal-800 shadow-xs border border-slate-200/80'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>{lang === 'hi' ? 'नया पंजीकरण' : 'New Patient'}</span>
-                    </button>
-                  </div>
-
                   {patientSubMode === 'lookup' ? (
                     <form onSubmit={handlePatientSubmit} className="space-y-3">
                       <div>
@@ -1816,32 +1837,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </form>
                   ) : (
                     <form onSubmit={handlePatientRegisterSubmit} className="space-y-2.5">
-                      <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                          {lang === 'hi' ? 'मरीज का पूरा नाम *' : 'Patient Full Name *'}
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={regName}
-                          onChange={e => setRegName(e.target.value)}
-                          placeholder={lang === 'hi' ? 'उदा. करण वर्मा' : 'e.g. Karan Verma'}
-                          className="w-full h-10 px-3 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none font-medium"
-                        />
-                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                            {lang === 'hi' ? 'मरीज का पूरा नाम *' : 'Patient Full Name *'}
+                          </label>
+                          <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden">
+                            <input
+                              type="text"
+                              required
+                              value={regName}
+                              onChange={e => setRegName(e.target.value)}
+                              placeholder={lang === 'hi' ? 'उदा. करण वर्मा' : 'e.g. Karan Verma'}
+                              className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
+                            />
+                            <span className="qc-underline-bar" />
+                          </div>
+                        </div>
 
-                      <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                          {lang === 'hi' ? 'ईमेल पता *' : 'Email Address *'}
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={regEmail}
-                          onChange={e => setRegEmail(e.target.value)}
-                          placeholder="name@example.com"
-                          className="w-full h-10 px-3 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none font-medium"
-                        />
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                            {lang === 'hi' ? 'ईमेल पता *' : 'Email Address *'}
+                          </label>
+                          <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden">
+                            <input
+                              type="email"
+                              required
+                              value={regEmail}
+                              onChange={e => setRegEmail(e.target.value)}
+                              placeholder="name@example.com"
+                              className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
+                            />
+                            <span className="qc-underline-bar" />
+                          </div>
+                        </div>
                       </div>
 
                       <div>
@@ -1934,7 +1963,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {/* Security Footnote */}
-              <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
                 <Lock className="w-3.5 h-3.5 text-teal-700" />
                 <span>{lang === 'hi' ? 'सुरक्षित 256-बिट एन्क्रिप्टेड कतार सत्र' : 'Protected 256-bit encrypted clinical session'}</span>
               </div>
@@ -1944,37 +1973,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </main>
 
       {/* ==========================================
-          3. DEEPLY BLENDED BOTTOM BAR (Seamless with background gradient)
+          3. CLEAN TINTED FOOTER BAR
       ========================================== */}
-      <footer className="flex-none h-11 px-6 sm:px-8 flex items-center justify-between text-xs text-teal-950/75 bg-transparent border-t-0 select-none">
+      <footer className="flex-none min-h-[48px] px-4 sm:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[var(--text-secondary)] bg-transparent border-t border-[var(--border-tint)]/70 select-none">
         <div className="flex items-center gap-2">
-          <span className="font-medium">© 2026 QCare Clinical Systems</span>
-          <span className="text-teal-900/30">•</span>
-          <span className="text-teal-950/60 hidden sm:inline">Outpatient & Diagnostic Queue Management</span>
+          <span className="font-semibold text-[var(--sidebar-bg)]">© 2026 QCare</span>
+          <span className="text-[var(--text-muted)]">•</span>
+          <span className="text-[var(--text-secondary)] hidden sm:inline">Hospital OPD & Diagnostic Queue Portal</span>
         </div>
         <div className="flex items-center gap-4 font-medium">
           <button
             type="button"
             onClick={() => setShowContactModal(true)}
-            className="hover:text-teal-950 cursor-pointer transition-colors"
+            className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
           >
-            {lang === 'hi' ? 'अस्पताल ऑनबोर्डिंग' : 'Hospital Onboarding'}
+            {lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}
           </button>
-          <span className="text-teal-900/30">·</span>
+          <span className="text-[var(--text-muted)]">·</span>
           <button
             type="button"
             onClick={() => setShowHowItWorks(true)}
-            className="hover:text-teal-950 cursor-pointer transition-colors"
+            className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
           >
-            {lang === 'hi' ? 'यह कैसे काम करता है' : 'How it works'}
+            {lang === 'hi' ? 'यह कैसे काम करता है' : 'How It Works'}
           </button>
-          <span className="text-teal-900/30">·</span>
+          <span className="text-[var(--text-muted)]">·</span>
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
-            className="hover:text-teal-950 cursor-pointer transition-colors"
+            className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
           >
-            {lang === 'hi' ? 'सहायता' : 'Support'}
+            {lang === 'hi' ? 'सहायता' : 'Help'}
           </button>
         </div>
       </footer>

@@ -8,7 +8,9 @@ import {
   DEMO_SCENARIO_PATIENT,
   DEMO_SCENARIO_TOKENS,
   DEMO_SCENARIO_PATIENTS_LIST,
-  createCanonicalDemoDataset
+  createCanonicalDemoDataset,
+  searchHospitalsDirectory,
+  extractHospitalCities
 } from './mockHospitalData';
 import { HISTORICAL_PATIENT_RECORDS } from './historicalPatientsData';
 
@@ -215,5 +217,39 @@ describe('mockHospitalData invariants & canonical demo dataset', () => {
       ).toBe(false);
       expect(record.prescribedDoctorName).not.toContain('Ananya Sen');
     }
+  });
+
+  it('scales searchHospitalsDirectory cleanly across 1,800+ hospitals with area filters and DOM cap', () => {
+    const cityList = extractHospitalCities();
+    expect(cityList.length).toBeGreaterThanOrEqual(4);
+
+    // Search by speciality
+    const oncologyHits = searchHospitalsDirectory('Oncology', { limit: 6 });
+    expect(oncologyHits.totalMatched).toBeGreaterThanOrEqual(2);
+    expect(oncologyHits.items.every(h => h.departmentsList?.some(d => d.toLowerCase().includes('oncology')))).toBe(true);
+
+    // Search across 1,800 synthetic hospital scale
+    const largeDirectory = Array.from({ length: 1800 }, (_, i) => ({
+      ...DEFAULT_HOSPITAL,
+      id: `H-SYN-${i}`,
+      code: `HOSP-${String(i + 1).padStart(4, '0')}`,
+      shortName: i === 1234 ? 'Metro Heart Institute' : `Regional Hospital ${i + 1}`,
+      name: i === 1234 ? 'Metro Heart Speciality Institute, Pune' : `Regional Medical Center ${i + 1}`,
+      city: i === 1234 ? 'Pune' : i % 2 === 0 ? 'New Delhi' : 'Mumbai',
+      locality: i === 1234 ? 'Kothrud' : 'Central',
+      aliases: [],
+      departmentsList: i === 1234 ? ['Cardiology', 'Pulmonology'] : ['General Medicine'],
+      diagnosticServicesList: ['Laboratory services'],
+    }));
+
+    const scaleRes = searchHospitalsDirectory('HOSP-1235', { hospitals: largeDirectory, limit: 3 });
+    expect(scaleRes.totalCatalog).toBe(1800);
+    expect(scaleRes.items.length).toBeLessThanOrEqual(3);
+    expect(scaleRes.items[0].code).toBe('HOSP-1235');
+    expect(scaleRes.items[0].shortName).toBe('Metro Heart Institute');
+
+    const cityCapped = searchHospitalsDirectory('', { hospitals: largeDirectory, city: 'Mumbai', limit: 6 });
+    expect(cityCapped.items).toHaveLength(6);
+    expect(cityCapped.totalMatched).toBe(900);
   });
 });
