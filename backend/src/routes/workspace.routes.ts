@@ -31,12 +31,44 @@ async function buildHospitalMaps(hospitalId: string) {
   return { departments, byId, byCode, byFrontendId };
 }
 
+const PATIENT_FULL_INCLUDE = {
+  hospital: true,
+  queueTokens: { orderBy: { issuedAt: 'asc' as const } },
+  labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' as const } },
+  prescriptions: {
+    include: { medications: true, doctor: { select: { name: true } } },
+    orderBy: { issuedAt: 'desc' as const },
+  },
+  dispenseRecords: {
+    include: {
+      pharmacist: { select: { name: true } },
+      prescription: { include: { medications: true } },
+    },
+    orderBy: { dispensedAt: 'desc' as const },
+  },
+  medicalHistory: {
+    where: { type: 'completed_visit' },
+    orderBy: { date: 'desc' as const },
+  },
+};
+
+function safeParseObject(raw: string): Record<string, any> | null {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function serializePatientRecord(
   p: any,
   dbDeptsById: Map<string, { id: string; code: string }>,
   hospitalCode: string
 ) {
-  const tokens = Array.isArray(p.queueTokens) ? p.queueTokens : [];
+  const tokens = Array.isArray(p.queueTokens)
+    ? p.queueTokens.filter((t: any) => t.status !== 'cancelled')
+    : [];
   const parsedPrescribedTests = safeJsonArray<string>(p.prescribedTestsJson);
   const tokenTestIds = tokens.map((t: any) => String(t.testId || '')).filter(Boolean);
   const prescribedTests: string[] =
@@ -97,39 +129,47 @@ function serializePatientRecord(
     estimatedWaitMinutes: t.estimatedWaitMinutes,
   }));
 
-  const serializedReports = (p.labReports || []).map((r: any) => ({
-    id: r.id,
-    testId: r.testId,
-    testName: r.testName,
-    technicalName: r.technicalName || undefined,
-    patientId: p.id,
-    hospitalId: p.hospitalId,
-    hospitalCode,
-    patientUhid: p.uhid,
-    patientName: p.name,
-    technicianName: r.technicianName || 'Lab Technician',
-    counterId: r.counterId || '',
-    roomNo: r.roomNo || '',
-    timestamp: formatTimeLabel(new Date(r.createdAt)),
-    createdAtMs: new Date(r.createdAt).getTime(),
-    actualTurnaroundMinutes: r.actualTurnaroundMinutes ?? undefined,
-    status: r.status,
-    summary: r.summary || '',
-    metrics: (r.metrics || []).map((m: any) => ({
-      label: m.label,
-      value: m.value,
-      unit: m.unit,
-      normalRange: m.normalRange,
-      flag: m.flag || 'normal',
-    })),
-    technicianNotes: r.technicianNotes || undefined,
-    doctorNotes: r.doctorNotes || undefined,
-    doctorSignature: r.doctorSignature || undefined,
-    handwrittenImage: r.handwrittenImage || undefined,
-    isCritical: Boolean(r.isCritical),
-  }));
+  const allSerializedReports = (p.labReports || []).map((r: any) => {
+    const techNotes = typeof r.technicianNotes === 'string' ? r.technicianNotes : '';
+    const derivedFollowUp = techNotes.startsWith('Next Follow-Up: ')
+      ? techNotes.replace('Next Follow-Up: ', '').trim()
+      : undefined;
+    return {
+      id: r.id,
+      testId: r.testId,
+      testName: r.testName,
+      technicalName: r.technicalName || undefined,
+      patientId: p.id,
+      hospitalId: p.hospitalId,
+      hospitalCode,
+      patientUhid: p.uhid,
+      patientName: p.name,
+      technicianName: r.technicianName || 'Lab Technician',
+      counterId: r.counterId || '',
+      roomNo: r.roomNo || '',
+      timestamp: formatTimeLabel(new Date(r.createdAt)),
+      createdAtMs: new Date(r.createdAt).getTime(),
+      actualTurnaroundMinutes: r.actualTurnaroundMinutes ?? undefined,
+      status: r.status,
+      summary: r.summary || '',
+      metrics: (r.metrics || []).map((m: any) => ({
+        label: m.label,
+        value: m.value,
+        unit: m.unit,
+        normalRange: m.normalRange,
+        flag: m.flag || 'normal',
+      })),
+      technicianNotes: techNotes || undefined,
+      doctorNotes: r.doctorNotes || undefined,
+      doctorSignature: r.doctorSignature || undefined,
+      handwrittenImage: r.handwrittenImage || undefined,
+      followUpDate: derivedFollowUp,
+      visitArchiveId: r.visitArchiveId || undefined,
+      isCritical: Boolean(r.isCritical),
+    };
+  });
 
-  const serializedPrescriptions = (p.prescriptions || []).map((rx: any) => ({
+  const allSerializedPrescriptions = (p.prescriptions || []).map((rx: any) => ({
     id: rx.id,
     patientId: p.id,
     patientName: p.name,
@@ -144,6 +184,7 @@ function serializePatientRecord(
     clinicalNotes: rx.clinicalNotes || '',
     followUpDate: rx.followUpDate || '',
     handwrittenImage: rx.handwrittenImage || undefined,
+    visitArchiveId: rx.visitArchiveId || undefined,
     status: rx.status,
     dispensedAt: rx.dispensedAt ? new Date(rx.dispensedAt).toISOString() : undefined,
     dispensedBy: rx.dispensedBy || undefined,
@@ -163,7 +204,7 @@ function serializePatientRecord(
     })),
   }));
 
-  const serializedDispenses = (p.dispenseRecords || []).map((d: any) => ({
+  const allSerializedDispenses = (p.dispenseRecords || []).map((d: any) => ({
     id: d.id,
     prescriptionId: d.prescriptionId,
     patientId: p.id,
@@ -178,7 +219,68 @@ function serializePatientRecord(
       .map((m: any) => m.drugName),
     dispensedAt: new Date(d.dispensedAt).toISOString(),
     notes: d.notes || undefined,
+    _visitArchiveId: d.prescription?.visitArchiveId || '',
   }));
+
+  const serializedReports = allSerializedReports.filter((r: any) => !r.visitArchiveId);
+  const serializedPrescriptions = allSerializedPrescriptions.filter((rx: any) => !rx.visitArchiveId);
+  const serializedDispenses = allSerializedDispenses
+    .filter((d: any) => !d._visitArchiveId)
+    .map(({ _visitArchiveId, ...rest }: any) => rest);
+  const activeTokens = serializedTokens.filter((t: any) => t.status !== 'cancelled');
+
+  // Build compiled archived visits timeline from completed_visit history + archived rows
+  const archiveMetaMap = new Map<string, Record<string, any>>();
+  for (const h of p.medicalHistory || []) {
+    if (h.type === 'completed_visit') {
+      const meta = safeParseObject(h.summary || '');
+      if (meta?.archiveId) {
+        archiveMetaMap.set(meta.archiveId, { ...meta, completedAt: meta.completedAt || new Date(h.date).toISOString() });
+      }
+    }
+  }
+  for (const r of allSerializedReports) {
+    if (r.visitArchiveId && !archiveMetaMap.has(r.visitArchiveId)) {
+      archiveMetaMap.set(r.visitArchiveId, { archiveId: r.visitArchiveId, completedAt: new Date(r.createdAtMs || Date.now()).toISOString() });
+    }
+  }
+  for (const rx of allSerializedPrescriptions) {
+    if (rx.visitArchiveId && !archiveMetaMap.has(rx.visitArchiveId)) {
+      archiveMetaMap.set(rx.visitArchiveId, { archiveId: rx.visitArchiveId, completedAt: rx.issuedAt });
+    }
+  }
+
+  const archivedVisits = Array.from(archiveMetaMap.entries())
+    .map(([archiveId, meta]) => {
+      const vReports = allSerializedReports
+        .filter((r: any) => r.visitArchiveId === archiveId)
+        .sort((a: any, b: any) => (a.testId === 'final-lab-report' ? 0 : 1) - (b.testId === 'final-lab-report' ? 0 : 1));
+      const vRx = allSerializedPrescriptions.filter((rx: any) => rx.visitArchiveId === archiveId);
+      const vDisp = allSerializedDispenses
+        .filter((d: any) => d._visitArchiveId === archiveId)
+        .map(({ _visitArchiveId, ...rest }: any) => rest);
+      return {
+        archiveId,
+        patientId: p.id,
+        patientUhid: p.uhid,
+        patientName: p.name,
+        hospitalId: p.hospitalId,
+        hospitalCode,
+        opdTokenNumber: meta.opdTokenNumber || '',
+        completedAt: meta.completedAt || new Date().toISOString(),
+        chiefComplaint: meta.chiefComplaint || 'OPD Consultation',
+        doctorName: meta.doctorName || p.prescribedDoctorName || 'Attending Physician',
+        doctorRoom: meta.doctorRoom || p.prescribedDoctorRoom || '',
+        doctorNotes: meta.doctorNotes || '',
+        followUpDate: meta.followUpDate || '',
+        diagnosis: meta.diagnosis || vRx[0]?.diagnosis || '',
+        prescribedTests: Array.isArray(meta.prescribedTests) ? meta.prescribedTests : [],
+        reports: vReports,
+        prescriptions: vRx,
+        dispenses: vDisp,
+      };
+    })
+    .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 
   const hasUploadedReports = serializedReports.some((r: any) => r.status === 'uploaded');
   const allPrescribedCompleted =
@@ -225,7 +327,14 @@ function serializePatientRecord(
     notes: p.notes || undefined,
   };
 
-  return { patient, tokens: serializedTokens, reports: serializedReports, prescriptions: serializedPrescriptions, dispenses: serializedDispenses };
+  return {
+    patient,
+    tokens: activeTokens,
+    reports: serializedReports,
+    prescriptions: serializedPrescriptions,
+    dispenses: serializedDispenses,
+    archivedVisits,
+  };
 }
 
 async function serializeHospitalWorkspace(hospitalId: string) {
@@ -236,21 +345,7 @@ async function serializeHospitalWorkspace(hospitalId: string) {
   const rawPatients = await prisma.patient.findMany({
     where: { hospitalId, isActive: true },
     orderBy: { createdAt: 'desc' },
-    include: {
-      queueTokens: { orderBy: { issuedAt: 'asc' } },
-      labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' } },
-      prescriptions: {
-        include: { medications: true, doctor: { select: { name: true } } },
-        orderBy: { issuedAt: 'desc' },
-      },
-      dispenseRecords: {
-        include: {
-          pharmacist: { select: { name: true } },
-          prescription: { include: { medications: true } },
-        },
-        orderBy: { dispensedAt: 'desc' },
-      },
-    },
+    include: PATIENT_FULL_INCLUDE,
   });
 
   const patients: any[] = [];
@@ -258,6 +353,7 @@ async function serializeHospitalWorkspace(hospitalId: string) {
   const clinicalReports: any[] = [];
   const prescriptions: any[] = [];
   const dispenseRecords: any[] = [];
+  const archivedVisits: any[] = [];
 
   for (const row of rawPatients) {
     const s = serializePatientRecord(row, byId, hospital.code);
@@ -266,11 +362,13 @@ async function serializeHospitalWorkspace(hospitalId: string) {
     clinicalReports.push(...s.reports);
     prescriptions.push(...s.prescriptions);
     dispenseRecords.push(...s.dispenses);
+    archivedVisits.push(...s.archivedVisits);
   }
 
   clinicalReports.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  archivedVisits.sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 
-  return { hospital, patients, queueTokens, clinicalReports, prescriptions, dispenseRecords };
+  return { hospital, patients, queueTokens, clinicalReports, prescriptions, dispenseRecords, archivedVisits };
 }
 
 // GET /api/workspace/:hospitalCode — full authenticated snapshot for hospital
@@ -442,12 +540,7 @@ router.post('/patients', requireAuth, requireRole('doctor', 'admin'), async (req
 
   const full = await prisma.patient.findUnique({
     where: { id: result.id },
-    include: {
-      queueTokens: { orderBy: { issuedAt: 'asc' } },
-      labReports: { include: { metrics: true } },
-      prescriptions: { include: { medications: true, doctor: { select: { name: true } } } },
-      dispenseRecords: { include: { pharmacist: { select: { name: true } }, prescription: { include: { medications: true } } } },
-    },
+    include: PATIENT_FULL_INCLUDE,
   });
 
   res.status(201).json(serializePatientRecord(full, byId, hospital.code));
@@ -585,12 +678,7 @@ router.put('/patients/:patientId/visit', requireAuth, requireRole('doctor', 'adm
 
   const refreshed = await prisma.patient.findUnique({
     where: { id: existing.id },
-    include: {
-      queueTokens: { orderBy: { issuedAt: 'asc' } },
-      labReports: { include: { metrics: true } },
-      prescriptions: { include: { medications: true, doctor: { select: { name: true } } } },
-      dispenseRecords: { include: { pharmacist: { select: { name: true } }, prescription: { include: { medications: true } } } },
-    },
+    include: PATIENT_FULL_INCLUDE,
   });
 
   res.json(serializePatientRecord(refreshed, byId, hospital.code));
@@ -728,11 +816,11 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
 
     if (publishFinalReport) {
       const existingReports = await tx.labReport.findMany({
-        where: { patientId, hospitalId, NOT: { testId: 'final-lab-report' } },
+        where: { patientId, hospitalId, visitArchiveId: '', NOT: { testId: 'final-lab-report' } },
         include: { metrics: true },
       });
       const existingRxList = await tx.prescription.findMany({
-        where: { patientId, hospitalId },
+        where: { patientId, hospitalId, visitArchiveId: '' },
         include: { medications: true },
         orderBy: { issuedAt: 'desc' },
       });
@@ -752,8 +840,21 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
         .filter(Boolean)
         .join(' · ');
 
+      const activeFinal = await tx.labReport.findFirst({
+        where: { patientId, hospitalId, testId: 'final-lab-report', visitArchiveId: '' },
+      });
+      const baseFinalId = `rep-final-${patientId}`;
+      const existingBaseFinal = activeFinal
+        ? null
+        : await tx.labReport.findUnique({ where: { id: baseFinalId }, select: { id: true } });
+      const targetFinalId = activeFinal
+        ? activeFinal.id
+        : existingBaseFinal
+          ? `${baseFinalId}-${Date.now().toString(36)}`
+          : baseFinalId;
+
       newlyCreatedFinalReport = await tx.labReport.upsert({
-        where: { id: `rep-final-${patientId}` },
+        where: { id: targetFinalId },
         update: {
           status: 'verified_by_doctor',
           summary: finalSummary,
@@ -791,7 +892,7 @@ router.post('/patients/:patientId/discharge', requireAuth, requireRole('doctor')
           },
         },
         create: {
-          id: `rep-final-${patientId}`,
+          id: targetFinalId,
           patientId,
           hospitalId,
           testId: 'final-lab-report',
@@ -989,22 +1090,7 @@ router.get('/public-pass/:query', async (req: Request, res: Response): Promise<v
   const upper = rawQuery.toUpperCase();
   const digits = rawQuery.replace(/\D/g, '').slice(-10);
 
-  const includeFull = {
-    hospital: true,
-    queueTokens: { orderBy: { issuedAt: 'asc' as const } },
-    labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' as const } },
-    prescriptions: {
-      include: { medications: true, doctor: { select: { name: true } } },
-      orderBy: { issuedAt: 'desc' as const },
-    },
-    dispenseRecords: {
-      include: {
-        pharmacist: { select: { name: true } },
-        prescription: { include: { medications: true } },
-      },
-      orderBy: { dispensedAt: 'desc' as const },
-    },
-  };
+  const includeFull = PATIENT_FULL_INCLUDE;
 
   let matched: any[] = await prisma.patient.findMany({
     where: {
@@ -1363,16 +1449,7 @@ router.post('/public-pass/:query/external-report', async (req: Request, res: Res
 
     return prisma.patient.findUniqueOrThrow({
       where: { id: target.id },
-      include: {
-        hospital: true,
-        queueTokens: { orderBy: { issuedAt: 'asc' } },
-        labReports: { include: { metrics: true }, orderBy: { createdAt: 'desc' } },
-        prescriptions: { include: { medications: true, doctor: { select: { name: true } } }, orderBy: { issuedAt: 'desc' } },
-        dispenseRecords: {
-          include: { pharmacist: { select: { name: true } }, prescription: { include: { medications: true } } },
-          orderBy: { dispensedAt: 'desc' },
-        },
-      },
+      include: PATIENT_FULL_INCLUDE,
     });
   });
 
@@ -1440,6 +1517,176 @@ router.put('/public-pass/:query/next-test', async (req: Request, res: Response):
     patientId: updated.id,
     currentLockedDestinationTestId: updated.currentLockedDestinationTestId,
   });
+});
+
+const newCheckupSchema = z.object({
+  hospitalCode: z.string().optional(),
+  chiefComplaint: z.string().trim().max(240).optional().default(''),
+});
+
+async function archiveCompletedVisitAndResetPatient(
+  patientId: string,
+  chiefComplaint?: string
+) {
+  return prisma.$transaction(async tx => {
+    const existing = await tx.patient.findUnique({
+      where: { id: patientId },
+      include: {
+        hospital: true,
+        labReports: { where: { visitArchiveId: '' }, include: { metrics: true }, orderBy: { createdAt: 'desc' } },
+        prescriptions: {
+          where: { visitArchiveId: '' },
+          include: { medications: true },
+          orderBy: { issuedAt: 'desc' },
+        },
+      },
+    });
+    if (!existing) throw new Error('PATIENT_NOT_FOUND');
+    if (existing.status !== 'discharged' && existing.doctorReviewStatus !== 'completed') {
+      throw new Error('CHECKUP_NOT_COMPLETED');
+    }
+
+    const archiveId = `arch-${existing.opdTokenNumber || 'OPD'}-${Date.now().toString(36)}`;
+    const activeFinalReport = existing.labReports.find((r: any) => r.testId === 'final-lab-report');
+    const latestRx = existing.prescriptions[0];
+    const followUpLabel =
+      latestRx?.followUpDate ||
+      (activeFinalReport?.technicianNotes?.startsWith('Next Follow-Up: ')
+        ? activeFinalReport.technicianNotes.replace('Next Follow-Up: ', '').trim()
+        : '');
+
+    const archivedSummaryMeta = {
+      archiveId,
+      opdTokenNumber: existing.opdTokenNumber || `OPD-${existing.uhid.slice(-3)}`,
+      chiefComplaint: existing.chiefComplaint || 'OPD Consultation',
+      doctorName: existing.prescribedDoctorName || existing.hospital?.name || 'Attending Physician',
+      doctorRoom: existing.prescribedDoctorRoom || '',
+      doctorNotes: activeFinalReport?.doctorNotes || existing.notes || '',
+      followUpDate: followUpLabel || '',
+      diagnosis: latestRx?.diagnosis || '',
+      prescribedTests: safeJsonArray<string>(existing.prescribedTestsJson),
+      completedAt: new Date().toISOString(),
+    };
+
+    await tx.labReport.updateMany({
+      where: { patientId: existing.id, hospitalId: existing.hospitalId, visitArchiveId: '' },
+      data: { visitArchiveId: archiveId },
+    });
+
+    await tx.prescription.updateMany({
+      where: { patientId: existing.id, hospitalId: existing.hospitalId, visitArchiveId: '' },
+      data: { visitArchiveId: archiveId },
+    });
+
+    await tx.queueToken.updateMany({
+      where: { patientId: existing.id, hospitalId: existing.hospitalId, status: { not: 'cancelled' } },
+      data: { status: 'cancelled' },
+    });
+
+    await tx.medicalHistoryEntry.create({
+      data: {
+        patientId: existing.id,
+        type: 'completed_visit',
+        title: `Completed Checkup · ${archivedSummaryMeta.opdTokenNumber}`,
+        summary: JSON.stringify(archivedSummaryMeta),
+      },
+    });
+
+    const hospitalPatientCount = await tx.patient.count({ where: { hospitalId: existing.hospitalId } });
+    const historyVisitCount = await tx.medicalHistoryEntry.count({
+      where: { patientId: existing.id, type: 'completed_visit' },
+    });
+    const nextOpdToken = `OPD-${hospitalPatientCount + historyVisitCount + 20}`;
+    const cleanNewComplaint = (chiefComplaint || '').trim() || 'Follow-up / New Checkup';
+
+    return tx.patient.update({
+      where: { id: existing.id },
+      data: {
+        status: 'registered',
+        doctorReviewStatus: 'awaiting_prescription',
+        opdTokenNumber: nextOpdToken,
+        chiefComplaint: cleanNewComplaint,
+        symptoms: cleanNewComplaint,
+        notes: '',
+        prescribedTestsJson: '[]',
+        prescribedTestItemsJson: '[]',
+        completedTestsJson: '[]',
+        assignedSmartRouteJson: '[]',
+        activeTokenIdsJson: '{}',
+        currentLockedDestinationTestId: '',
+        registrationTime: formatTimeLabel(new Date()),
+      },
+      include: PATIENT_FULL_INCLUDE,
+    });
+  });
+}
+
+// POST /api/workspace/public-pass/:query/new-checkup — archive completed visit to history & reset active checkup
+router.post('/public-pass/:query/new-checkup', async (req: Request, res: Response): Promise<void> => {
+  const rawQuery = String(req.params['query'] ?? '').trim().toUpperCase();
+  if (!rawQuery) {
+    res.status(400).json({ error: 'Patient pass code required' });
+    return;
+  }
+
+  const parsed = newCheckupSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid new checkup payload' });
+    return;
+  }
+
+  const hospital = parsed.data.hospitalCode ? await findHospitalByCodeOrAlias(parsed.data.hospitalCode) : null;
+  const target = await prisma.patient.findFirst({
+    where: {
+      isActive: true,
+      ...(hospital ? { hospitalId: hospital.id } : {}),
+      OR: [{ qrSessionId: rawQuery }, { uhid: rawQuery }],
+    },
+  });
+
+  if (!target) {
+    res.status(404).json({ error: 'Patient pass not found' });
+    return;
+  }
+
+  try {
+    const updatedPatient = await archiveCompletedVisitAndResetPatient(target.id, parsed.data.chiefComplaint);
+    res.set('Cache-Control', 'no-store').json(await buildPublicPassPayload(updatedPatient));
+  } catch (err) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'CHECKUP_NOT_COMPLETED') {
+      res.status(400).json({ error: 'Complete the current checkup before starting a new checkup.' });
+      return;
+    }
+    res.status(500).json({ error: 'Could not start a new checkup right now.' });
+  }
+});
+
+// POST /api/workspace/patients/:patientId/new-checkup — staff-initiated archive & new checkup
+router.post('/patients/:patientId/new-checkup', requireAuth, requireRole('doctor', 'admin'), async (req: AuthRequest, res: Response): Promise<void> => {
+  const patientId = String(req.params['patientId'] ?? '');
+  const target = await prisma.patient.findFirst({ where: { id: patientId, hospitalId: req.hospitalId } });
+  if (!target) {
+    res.status(404).json({ error: 'Patient not found' });
+    return;
+  }
+
+  const parsed = newCheckupSchema.safeParse(req.body ?? {});
+  try {
+    const updatedPatient = await archiveCompletedVisitAndResetPatient(
+      target.id,
+      parsed.success ? parsed.data.chiefComplaint : ''
+    );
+    const { byId } = await buildHospitalMaps(updatedPatient.hospitalId);
+    res.json(serializePatientRecord(updatedPatient, byId, updatedPatient.hospital.code));
+  } catch (err) {
+    const code = err instanceof Error ? err.message : '';
+    if (code === 'CHECKUP_NOT_COMPLETED') {
+      res.status(400).json({ error: 'Complete the current checkup before starting a new checkup.' });
+      return;
+    }
+    res.status(500).json({ error: 'Could not start a new checkup right now.' });
+  }
 });
 
 export default router;

@@ -18,6 +18,7 @@ import {
 } from '../../engine/labTurnaroundEngine';
 import { buildHierarchicalReportPatients } from '../../engine/doctorReportsHelper';
 import { useGlobalShortcuts, isEditableEventTarget, focusFirstVisibleSearchInput } from '../../utils/keyboardShortcuts';
+import { downloadCompiledHistoryHtml } from '../../utils/compileHistoryReport';
 import { AnimatedBackground } from '../ui/animated-background';
 import { Badge } from '../ui/badge';
 import { BlurFade } from '../ui/blur-fade';
@@ -39,7 +40,8 @@ import {
   Calendar,
   MapPin,
   Clock,
-  FolderArchive
+  FolderArchive,
+  Download
 } from 'lucide-react';
 
 const DP_CSS = `
@@ -118,6 +120,7 @@ export const DoctorPortal: React.FC = () => {
     currentHospital,
     currentUser,
     patients: allPatients,
+    archivedVisits: allArchivedVisits,
     tests,
     departments,
     counters,
@@ -158,6 +161,10 @@ export const DoctorPortal: React.FC = () => {
   const clinicalReports = useMemo(
     () => allClinicalReports.filter(r => belongsToHospital(r, currentHospital)),
     [allClinicalReports, currentHospital]
+  );
+  const archivedVisits = useMemo(
+    () => allArchivedVisits.filter(v => belongsToHospital(v, currentHospital)),
+    [allArchivedVisits, currentHospital]
   );
 
   // ==========================================
@@ -1908,6 +1915,70 @@ export const DoctorPortal: React.FC = () => {
       {mainViewMode === 'records' && (
         <BlurFade duration={0.18} offset={4}>
           <VisitImport />
+          {archivedVisits.length > 0 && (
+            <div className="mb-5 rounded-[10px] border border-[#CBD5E1] bg-white overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#E2E8F0] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[15px] font-semibold text-[#0F172A]">
+                    Completed &amp; Archived Checkups ({archivedVisits.length})
+                  </h3>
+                  <p className="text-xs text-[#64748B]">
+                    Past checkup reports &amp; prescriptions archived for {currentHospital.shortName || currentHospital.name}
+                  </p>
+                </div>
+              </div>
+              <div className="divide-y divide-[#E2E8F0]">
+                {archivedVisits.slice(0, 15).map(visit => {
+                  const matchedPat = patients.find(p => p.id === visit.patientId) || ({
+                    id: visit.patientId,
+                    uhid: visit.patientUhid,
+                    qrSessionId: '',
+                    name: visit.patientName,
+                    age: 0,
+                    gender: 'Other',
+                    contact: '',
+                    priority: 'standard',
+                    prescribedDoctorId: '',
+                    prescribedDoctorName: visit.doctorName,
+                    prescribedDoctorRoom: visit.doctorRoom || '',
+                    prescribedTests: visit.prescribedTests,
+                    completedTests: [],
+                    activeTokenIds: {},
+                    status: 'discharged',
+                    assignedSmartRoute: [],
+                    registrationTime: '',
+                    opdTokenNumber: visit.opdTokenNumber,
+                    doctorReviewStatus: 'completed',
+                  } as Patient);
+                  const allVisitsForPat = archivedVisits.filter(v => v.patientId === visit.patientId);
+                  return (
+                    <div key={visit.archiveId} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-semibold text-[#0F172A]">{visit.patientName}</span>
+                          <span className="text-xs text-[#64748B] tabular-nums">{visit.patientUhid} · #{visit.opdTokenNumber || 'OPD'}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F4F4] text-[#087C80] tabular-nums">
+                            {visit.reports.length} report(s) · {visit.prescriptions.length} Rx
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#475569] truncate">
+                          {visit.chiefComplaint}{visit.followUpDate ? ` · Follow-Up: ${visit.followUpDate}` : ''} · {visit.doctorName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => downloadCompiledHistoryHtml(matchedPat, currentHospital, allVisitsForPat)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-[8px] border border-[#CBD5E1] hover:border-[#087C80] bg-white text-xs font-semibold text-[#087C80] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Compile Patient History ({allVisitsForPat.length})</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="rounded-[10px] border border-[#E2E8F0] bg-white overflow-hidden flex flex-col">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-baseline gap-2.5">

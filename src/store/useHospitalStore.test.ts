@@ -9,6 +9,7 @@ import {
   markTestAlreadyDoneAction,
   skipTokenAction,
   verifyAndDischargePatientAction,
+  startNewCheckupAction,
   verifyLabReportAction,
   resetToCleanSlateAction,
   loadDemoScenarioAction,
@@ -1505,5 +1506,80 @@ describe('Patient Portal Live Queue Telemetry & Manual Room Switch', () => {
     );
     expect(reports).toHaveLength(1);
     expect(reports[0].followUpDate).toBe('2026-12-28');
+  });
+
+  it('archives completed reports and prescriptions into Visit History and resets active state on startNewCheckupAction', () => {
+    resetToCleanSlateAction();
+    loginDoctorAction('Dr. Ananya Sen', 'Cardiology', 'Chamber 204', '', '', '1234', 'MAX-01');
+
+    const pat = registerPublicPatientAction({
+      hospitalCode: 'MAX-01',
+      name: 'Multi Checkup Patient',
+      email: 'multicheckup@example.com',
+      contact: '9822211100',
+      age: 40,
+      gender: 'Male',
+      chiefComplaint: 'Initial checkup',
+    });
+
+    // Cannot start new checkup before completing the active one
+    const prematureRes = startNewCheckupAction(pat.id, 'Too early');
+    expect(prematureRes.success).toBe(false);
+
+    const img1 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+    issuePrescriptionAction(
+      pat.id,
+      [{ drugName: 'Paracetamol 500mg', genericName: 'Paracetamol', dose: '500mg', frequency: 'SOS', duration: '3 days', route: 'Oral' }],
+      'Hydrate well',
+      'Viral pyrexia',
+      '2026-12-20',
+      img1
+    );
+    verifyAndDischargePatientAction(pat.id, 'Visit 1 complete.', {
+      publishFinalReport: true,
+      followUpDate: '2026-12-20',
+      handwrittenImage: img1,
+    });
+
+    const newCheckupRes = startNewCheckupAction(pat.id, 'Follow-up after 10 days');
+    expect(newCheckupRes.success).toBe(true);
+    expect(newCheckupRes.opdTokenNumber).toBeTruthy();
+
+    let stateAfterReset = getHospitalState();
+    const updatedPat = stateAfterReset.patients.find(p => p.id === pat.id)!;
+    expect(updatedPat.status).toBe('registered');
+    expect(updatedPat.doctorReviewStatus).toBe('awaiting_prescription');
+    expect(updatedPat.chiefComplaint).toBe('Follow-up after 10 days');
+    expect(updatedPat.prescribedTests).toHaveLength(0);
+    expect(stateAfterReset.clinicalReports.filter(r => r.patientId === pat.id)).toHaveLength(0);
+    expect(stateAfterReset.prescriptions.filter(rx => rx.patientId === pat.id)).toHaveLength(0);
+    expect(stateAfterReset.archivedVisits.filter(a => a.patientId === pat.id)).toHaveLength(1);
+    expect(stateAfterReset.archivedVisits[0].reports[0].testId).toBe('final-lab-report');
+    expect(stateAfterReset.archivedVisits[0].reports[0].handwrittenImage).toBe(img1);
+    expect(stateAfterReset.archivedVisits[0].prescriptions[0].medications[0].drugName).toBe('Paracetamol 500mg');
+
+    // Complete Visit #2 and start Visit #3 -> Visit #1 & Visit #2 must BOTH stay compiled cleanly in History
+    issuePrescriptionAction(
+      pat.id,
+      [{ drugName: 'Vitamin D3', genericName: 'Cholecalciferol', dose: '60k IU', frequency: 'Weekly', duration: '4 weeks', route: 'Oral' }],
+      'Weekly supplement'
+    );
+    verifyAndDischargePatientAction(pat.id, 'Visit 2 complete.', {
+      publishFinalReport: true,
+      followUpDate: '2027-01-10',
+    });
+
+    const visit2Final = getHospitalState().clinicalReports.find(
+      r => r.patientId === pat.id && r.testId === 'final-lab-report'
+    );
+    expect(visit2Final).toBeTruthy();
+    expect(visit2Final?.id).not.toBe(stateAfterReset.archivedVisits[0].reports[0].id);
+
+    const thirdCheckupRes = startNewCheckupAction(pat.id, 'Third checkup');
+    expect(thirdCheckupRes.success).toBe(true);
+    stateAfterReset = getHospitalState();
+    expect(stateAfterReset.archivedVisits.filter(a => a.patientId === pat.id)).toHaveLength(2);
+    expect(stateAfterReset.archivedVisits[0].chiefComplaint).toBe('Follow-up after 10 days');
+    expect(stateAfterReset.archivedVisits[1].chiefComplaint).toBe('Initial checkup');
   });
 });

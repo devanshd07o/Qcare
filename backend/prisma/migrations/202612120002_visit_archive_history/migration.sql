@@ -1,0 +1,2 @@
+ALTER TABLE "Prescription" ADD COLUMN "visitArchiveId" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "LabReport" ADD COLUMN "visitArchiveId" TEXT NOT NULL DEFAULT '';

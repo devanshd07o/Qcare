@@ -152,6 +152,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin, onNav
           reports: remote.reports || [],
           prescriptions: remote.prescriptions || [],
           dispenses: remote.dispenses || [],
+          archivedVisits: remote.archivedVisits || [],
         });
         return;
       }

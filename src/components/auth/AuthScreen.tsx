@@ -1032,6 +1032,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           reports: remote.reports || [],
           prescriptions: remote.prescriptions || [],
           dispenses: remote.dispenses || [],
+          archivedVisits: remote.archivedVisits || [],
         });
         return;
       }
@@ -1073,6 +1074,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           reports: remote.reports || [],
           prescriptions: remote.prescriptions || [],
           dispenses: remote.dispenses || [],
+          archivedVisits: remote.archivedVisits || [],
         });
         return;
       }
@@ -1141,6 +1143,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           reports: remote.reports || [],
           prescriptions: remote.prescriptions || [],
           dispenses: remote.dispenses || [],
+          archivedVisits: remote.archivedVisits || [],
         });
         return;
       }

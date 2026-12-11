@@ -18,7 +18,8 @@ import {
   MedicationItem,
   IssueMedicationInput,
   UpdatePatientVisitPayload,
-  QueueRoutingPlan
+  QueueRoutingPlan,
+  ArchivedVisitRecord
 } from '../types';
 import {
   DEFAULT_HOSPITAL,
@@ -43,6 +44,7 @@ import {
   syncDischargePatient,
   syncExternalPatientReport,
   syncLabReportCreate,
+  syncNewPatientCheckup,
   syncPatientRegister,
   syncPharmacyDispense,
   syncPrescriptionCreate,
@@ -70,6 +72,7 @@ interface HospitalStoreState {
   clinicalReports: ClinicalReport[];
   prescriptions: Prescription[];
   dispenseRecords: PharmacyDispenseRecord[];
+  archivedVisits: ArchivedVisitRecord[];
   stateVersion: number;
   updatedAtMs: number;
   lastQueueSyncAt?: string;
@@ -144,6 +147,7 @@ let state: HospitalStoreState = {
   clinicalReports: [],
   prescriptions: [],
   dispenseRecords: [],
+  archivedVisits: [],
   stateVersion: 0,
   updatedAtMs: 0,
   currentUser: null,
@@ -238,6 +242,7 @@ if (typeof window !== 'undefined') {
         clinicalReports: Array.isArray(parsed.clinicalReports) ? parsed.clinicalReports : [],
         prescriptions: Array.isArray(parsed.prescriptions) ? parsed.prescriptions : [],
         dispenseRecords: Array.isArray(parsed.dispenseRecords) ? parsed.dispenseRecords : [],
+        archivedVisits: Array.isArray(parsed.archivedVisits) ? parsed.archivedVisits : [],
         navigationHistory: Array.isArray(parsed.navigationHistory) ? parsed.navigationHistory : [],
         stateVersion: typeof parsed.stateVersion === 'number' ? parsed.stateVersion : 0,
         updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : 0,
@@ -315,6 +320,7 @@ function applySyncedState(incoming: Partial<HospitalStoreState>) {
     clinicalReports: incoming.clinicalReports ?? state.clinicalReports,
     prescriptions: incoming.prescriptions ?? state.prescriptions,
     dispenseRecords: incoming.dispenseRecords ?? state.dispenseRecords,
+    archivedVisits: incoming.archivedVisits ?? state.archivedVisits,
     stateVersion: incoming.stateVersion ?? state.stateVersion,
     updatedAtMs: incoming.updatedAtMs ?? state.updatedAtMs,
     callingAlert: incoming.callingAlert !== undefined ? incoming.callingAlert : state.callingAlert
@@ -364,6 +370,7 @@ function flushSyncPersistence() {
     clinicalReports: state.clinicalReports,
     prescriptions: state.prescriptions,
     dispenseRecords: state.dispenseRecords,
+    archivedVisits: state.archivedVisits,
     stateVersion: state.stateVersion,
     updatedAtMs: state.updatedAtMs,
     callingAlert: state.callingAlert
@@ -1932,7 +1939,14 @@ export function verifyAndDischargePatientAction(
         r => r.isCritical || r.metrics.some(m => m.flag === 'critical')
       );
       const followUpDisplay = cleanFollowUp || patRxList[0]?.followUpDate || 'As advised by doctor';
-      const existingFinal = verifiedExistingReports.find(r => r.id === `rep-final-${patientId}`);
+      const baseFinalId = `rep-final-${patientId}`;
+      const existingFinal = verifiedExistingReports.find(
+        r => r.patientId === patientId && r.testId === 'final-lab-report'
+      );
+      const idUsedInArchive = prev.archivedVisits.some(
+        v => v.patientId === patientId && v.reports.some(r => r.id === baseFinalId)
+      );
+      const resolvedFinalId = existingFinal?.id || (idUsedInArchive ? `${baseFinalId}-${Date.now().toString(36)}` : baseFinalId);
       const attachedPhoto = cleanHandwritten || existingFinal?.handwrittenImage || patRxList[0]?.handwrittenImage || '';
 
       const finalSummary = [
@@ -1944,7 +1958,7 @@ export function verifyAndDischargePatientAction(
         .join(' · ');
 
       const finalReport: ClinicalReport = {
-        id: `rep-final-${patientId}`,
+        id: resolvedFinalId,
         hospitalId: patient.hospitalId || prev.currentHospital.id,
         hospitalCode: patient.hospitalCode || prev.currentHospital.code,
         testId: 'final-lab-report',
@@ -2037,6 +2051,133 @@ export function verifyAndDischargePatientAction(
       }
     );
   }
+}
+
+/**
+ * Archive completed checkup (reports, prescriptions, dispenses) into Visit History and reset patient for a brand-new checkup.
+ */
+export function startNewCheckupAction(
+  patientId: string,
+  newChiefComplaint?: string
+): { success: boolean; error?: string; opdTokenNumber?: string } {
+  const cleanComplaint = sanitizeString(newChiefComplaint || '').trim() || 'Follow-up / New Checkup';
+  let result: { success: boolean; error?: string; opdTokenNumber?: string } = {
+    success: false,
+    error: 'Patient not found.',
+  };
+  let targetQrSession = '';
+  let targetHospitalCode = '';
+
+  updateState(prev => {
+    const patIdx = prev.patients.findIndex(p => p.id === patientId);
+    if (patIdx === -1) return prev;
+
+    const target = prev.patients[patIdx];
+    const isCompleted =
+      target.status === 'discharged' || target.doctorReviewStatus === 'completed';
+    if (!isCompleted) {
+      result = {
+        success: false,
+        error: 'Complete the current checkup before starting a new checkup.',
+      };
+      return prev;
+    }
+
+    targetQrSession = target.qrSessionId;
+    targetHospitalCode = target.hospitalCode || prev.currentHospital.code;
+    const archiveId = `arch-${target.opdTokenNumber || 'OPD'}-${Date.now().toString(36)}`;
+    const patReports = prev.clinicalReports
+      .filter(r => r.patientId === patientId)
+      .sort((a, b) => (a.testId === 'final-lab-report' ? 0 : 1) - (b.testId === 'final-lab-report' ? 0 : 1))
+      .map(r => ({ ...r, visitArchiveId: archiveId }));
+    const patRx = prev.prescriptions
+      .filter(rx => rx.patientId === patientId || rx.patientUhid.toUpperCase() === target.uhid.toUpperCase())
+      .map(rx => ({ ...rx, visitArchiveId: archiveId }));
+    const patDisp = prev.dispenseRecords.filter(
+      d => d.patientId === patientId || d.patientUhid.toUpperCase() === target.uhid.toUpperCase()
+    );
+
+    const activeFinalReport = patReports.find(r => r.testId === 'final-lab-report');
+    const latestRx = patRx[0];
+    const followUpDate = activeFinalReport?.followUpDate || latestRx?.followUpDate || '';
+
+    const archivedEntry: ArchivedVisitRecord = {
+      archiveId,
+      patientId: target.id,
+      patientUhid: target.uhid,
+      patientName: target.name,
+      hospitalId: target.hospitalId || prev.currentHospital.id,
+      hospitalCode: targetHospitalCode,
+      opdTokenNumber: target.opdTokenNumber || `OPD-${target.uhid.slice(-3)}`,
+      completedAt: new Date().toISOString(),
+      chiefComplaint: target.chiefComplaint || 'OPD Consultation',
+      doctorName: target.prescribedDoctorName || prev.currentHospital.doctorName || 'Attending Physician',
+      doctorRoom: target.prescribedDoctorRoom || prev.currentHospital.doctorRoom || '',
+      doctorNotes: activeFinalReport?.doctorNotes || target.notes || '',
+      followUpDate,
+      diagnosis: latestRx?.diagnosis || '',
+      prescribedTests: [...(target.prescribedTests || [])],
+      reports: patReports,
+      prescriptions: patRx,
+      dispenses: patDisp,
+    };
+
+    const existingArchForPatient = prev.archivedVisits.filter(a => a.patientId === patientId).length;
+    const hospPatientsCount = prev.patients.filter(p => belongsToHospital(p, prev.currentHospital)).length;
+    const nextOpdToken = `OPD-${hospPatientsCount + existingArchForPatient + 20}`;
+
+    const updatedPatients = [...prev.patients];
+    updatedPatients[patIdx] = {
+      ...target,
+      status: 'registered',
+      doctorReviewStatus: 'awaiting_prescription',
+      opdTokenNumber: nextOpdToken,
+      chiefComplaint: cleanComplaint,
+      symptoms: cleanComplaint,
+      notes: '',
+      prescribedTests: [],
+      prescribedTestItems: [],
+      completedTests: [],
+      assignedSmartRoute: [],
+      activeTokenIds: {},
+      currentLockedDestinationTestId: undefined,
+      registrationTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    result = { success: true, opdTokenNumber: nextOpdToken };
+
+    return {
+      ...prev,
+      patients: updatedPatients,
+      clinicalReports: prev.clinicalReports.filter(r => r.patientId !== patientId),
+      prescriptions: prev.prescriptions.filter(
+        rx => rx.patientId !== patientId && rx.patientUhid.toUpperCase() !== target.uhid.toUpperCase()
+      ),
+      dispenseRecords: prev.dispenseRecords.filter(
+        d => d.patientId !== patientId && d.patientUhid.toUpperCase() !== target.uhid.toUpperCase()
+      ),
+      queueTokens: prev.queueTokens.filter(t => t.patientId !== patientId),
+      archivedVisits: [archivedEntry, ...prev.archivedVisits],
+      callingAlert:
+        prev.callingAlert?.patientId === patientId ? null : prev.callingAlert,
+      toastNotification: `Previous checkup moved to History · Fresh checkup ${nextOpdToken} ready!`,
+    };
+  }, true);
+
+  if (result.success) {
+    syncNewPatientCheckup(
+      targetQrSession,
+      patientId,
+      targetHospitalCode,
+      cleanComplaint,
+      remote => {
+        upsertPublicPatientPassAction({ ...remote, isRefresh: true });
+      },
+      msg => showToastAction(`DB sync warning: ${msg}`)
+    );
+  }
+
+  return result;
 }
 
 function buildScopedDemoDataset(
@@ -2173,6 +2314,7 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
   clinicalReports: ClinicalReport[];
   prescriptions: Prescription[];
   dispenseRecords: PharmacyDispenseRecord[];
+  archivedVisits?: ArchivedVisitRecord[];
 }) {
   if (hasPendingSync()) return;
   updateState(prev => {
@@ -2182,16 +2324,21 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
     const prevScopedReports = prev.clinicalReports.filter(r => belongsToHospital(r, activeHosp));
     const prevScopedRx = prev.prescriptions.filter(rx => belongsToHospital(rx, activeHosp));
     const prevScopedDisp = prev.dispenseRecords.filter(d => belongsToHospital(d, activeHosp));
+    const prevScopedArchived = prev.archivedVisits.filter(a => belongsToHospital(a, activeHosp));
+    const incomingArchived = snapshot.archivedVisits ?? prevScopedArchived;
 
     const prevRxSig = prevScopedRx.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
     const nextRxSig = snapshot.prescriptions.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
+    const prevArchSig = prevScopedArchived.map(a => a.archiveId).sort().join('|');
+    const nextArchSig = incomingArchived.map(a => a.archiveId).sort().join('|');
 
     if (
       hospitalPatientSignature(prevScopedPatients) === hospitalPatientSignature(snapshot.patients) &&
       hospitalTokenSignature(prevScopedTokens) === hospitalTokenSignature(snapshot.queueTokens) &&
       prevScopedReports.map(r => `${r.id}:${r.status}`).sort().join('|') === snapshot.clinicalReports.map(r => `${r.id}:${r.status}`).sort().join('|') &&
       prevRxSig === nextRxSig &&
-      prevScopedDisp.length === snapshot.dispenseRecords.length
+      prevScopedDisp.length === snapshot.dispenseRecords.length &&
+      prevArchSig === nextArchSig
     ) {
       return prev;
     }
@@ -2201,6 +2348,7 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
     const otherReports = prev.clinicalReports.filter(r => !belongsToHospital(r, activeHosp));
     const otherPrescriptions = prev.prescriptions.filter(rx => !belongsToHospital(rx, activeHosp));
     const otherDispenses = prev.dispenseRecords.filter(d => !belongsToHospital(d, activeHosp));
+    const otherArchived = prev.archivedVisits.filter(a => !belongsToHospital(a, activeHosp));
 
     return {
       ...prev,
@@ -2209,6 +2357,7 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
       clinicalReports: [...snapshot.clinicalReports, ...otherReports],
       prescriptions: [...snapshot.prescriptions, ...otherPrescriptions],
       dispenseRecords: [...snapshot.dispenseRecords, ...otherDispenses],
+      archivedVisits: [...incomingArchived, ...otherArchived],
     };
   }, true, true);
 }
@@ -2222,6 +2371,7 @@ export function upsertPublicPatientPassAction(payload: {
   reports: ClinicalReport[];
   prescriptions: Prescription[];
   dispenses: PharmacyDispenseRecord[];
+  archivedVisits?: ArchivedVisitRecord[];
   isRefresh?: boolean;
 }) {
   if (payload.hospitalCode && !payload.isRefresh) {
@@ -2260,6 +2410,8 @@ export function upsertPublicPatientPassAction(payload: {
       const prevPatientReports = prev.clinicalReports.filter(r => r.patientId === p.id);
       const prevPatientRx = prev.prescriptions.filter(rx => rx.patientId === p.id);
       const prevPatientDisp = prev.dispenseRecords.filter(d => d.patientId === p.id);
+      const prevPatientArch = prev.archivedVisits.filter(a => a.patientId === p.id);
+      const incomingArchList = payload.archivedVisits ?? prevPatientArch;
 
       const patientUnchanged =
         Boolean(existingPatient) &&
@@ -2273,8 +2425,11 @@ export function upsertPublicPatientPassAction(payload: {
         prevPatientRx.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|') ===
         payload.prescriptions.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
       const dispUnchanged = prevPatientDisp.length === payload.dispenses.length;
+      const archUnchanged =
+        prevPatientArch.map(a => a.archiveId).sort().join('|') ===
+        incomingArchList.map(a => a.archiveId).sort().join('|');
 
-      if (patientUnchanged && tokensUnchanged && reportsUnchanged && rxUnchanged && dispUnchanged) {
+      if (patientUnchanged && tokensUnchanged && reportsUnchanged && rxUnchanged && dispUnchanged && archUnchanged) {
         return prev;
       }
     }
@@ -2283,6 +2438,10 @@ export function upsertPublicPatientPassAction(payload: {
     const nextReports = [...payload.reports, ...prev.clinicalReports.filter(r => r.patientId !== p.id)];
     const nextRx = [...payload.prescriptions, ...prev.prescriptions.filter(rx => rx.patientId !== p.id)];
     const nextDisp = [...payload.dispenses, ...prev.dispenseRecords.filter(d => d.patientId !== p.id)];
+    const nextArchived =
+      payload.archivedVisits !== undefined
+        ? [...payload.archivedVisits, ...prev.archivedVisits.filter(a => a.patientId !== p.id)]
+        : prev.archivedVisits;
 
     const parsedFetchedMs = payload.fetchedAt ? Date.parse(payload.fetchedAt) : NaN;
     const nextUpdatedMs = Number.isFinite(parsedFetchedMs) ? parsedFetchedMs : Date.now();
@@ -2301,6 +2460,7 @@ export function upsertPublicPatientPassAction(payload: {
       clinicalReports: nextReports,
       prescriptions: nextRx,
       dispenseRecords: nextDisp,
+      archivedVisits: nextArchived,
       selectedPatientId: p.id,
       activeRole: 'patient',
       callingAlert: calledTok
@@ -2429,6 +2589,7 @@ export function resetToCleanSlateAction() {
     clinicalReports: [],
     prescriptions: [],
     dispenseRecords: [],
+    archivedVisits: [],
     selectedPatientId: null,
     activeRole: 'doctor',
     navigationHistory: [],
@@ -2909,7 +3070,8 @@ function matchPatientByQuery(p: Patient, q: string, digitsOnly: string): boolean
   const uhidMatch = p.uhid.toLowerCase().includes(q);
   const tokenMatch = p.opdTokenNumber?.toLowerCase().includes(q);
   const qrMatch = p.qrSessionId?.toLowerCase().includes(q);
-  const phoneMatch = digitsOnly.length >= 3 && p.contact.replace(/\D/g, '').includes(digitsOnly);
+  const isCodeOrAlphaQuery = q.startsWith('qc-') || q.startsWith('opd-') || /[a-z]/i.test(q);
+  const phoneMatch = !isCodeOrAlphaQuery && digitsOnly.length >= 3 && p.contact.replace(/\D/g, '').includes(digitsOnly);
   return Boolean(nameMatch || uhidMatch || tokenMatch || qrMatch || phoneMatch);
 }
 
@@ -3401,6 +3563,7 @@ export function useHospitalStore() {
     skipToken: skipTokenAction,
     verifyLabReport: verifyLabReportAction,
     verifyAndDischargePatient: verifyAndDischargePatientAction,
+    startNewCheckup: startNewCheckupAction,
     issuePrescription: issuePrescriptionAction,
     dispenseMedications: dispenseMedicationsAction,
     loadDemoScenario: loadDemoScenarioAction,

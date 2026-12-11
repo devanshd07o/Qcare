@@ -300,6 +300,50 @@ test('unified station-login, walk-in register, lab report, discharge+Rx, pharmac
     const patientFinalRep = updatedPass.body.reports.find(r => r.testId === 'final-lab-report');
     assert.ok(patientFinalRep, 'patient public pass must receive Final Lab Report');
     assert.equal(patientFinalRep.handwrittenImage, tinyHandwrittenJpeg);
+
+    // 9. Patient starts a New Checkup -> archives completed checkup & resets active workspace, then Visit #2 works cleanly without overwriting Visit #1
+    const newCheckupRes = await call('/workspace/public-pass/QC-5501/new-checkup', {
+      method: 'POST',
+      data: { hospitalCode: 'MAX-01', chiefComplaint: 'Seasonal cough follow-up' },
+    });
+    assert.equal(newCheckupRes.status, 200);
+    assert.equal(newCheckupRes.body.patient.status, 'registered');
+    assert.equal(newCheckupRes.body.patient.doctorReviewStatus, 'awaiting_prescription');
+    assert.equal(newCheckupRes.body.patient.chiefComplaint, 'Seasonal cough follow-up');
+    assert.equal(newCheckupRes.body.reports.length, 0);
+    assert.equal(newCheckupRes.body.prescriptions.length, 0);
+    assert.equal(newCheckupRes.body.tokens.length, 0);
+    assert.equal(newCheckupRes.body.archivedVisits.length, 1);
+    assert.ok(
+      newCheckupRes.body.archivedVisits[0].reports.some(
+        r => r.testId === 'final-lab-report' && r.handwrittenImage === tinyHandwrittenJpeg
+      ),
+      'archived visit must retain Final Lab Report with handwritten photo'
+    );
+    assert.equal(newCheckupRes.body.archivedVisits[0].prescriptions[0].medications[0].drugName, 'Dolo 650');
+
+    // Pharmacy scan after reset sees zero old active prescriptions/reports
+    const pharmAfterReset = await call('/pharmacy/scan/QC-5501', { token: pharmToken });
+    assert.equal(pharmAfterReset.status, 200);
+    assert.equal(pharmAfterReset.body.prescriptions.length, 0);
+    assert.equal(pharmAfterReset.body.reports.length, 0);
+
+    // Visit #2 discharge creates its own Final Lab Report without clobbering Visit #1 archive
+    const visit2DisRes = await call('/workspace/patients/pat-live-1/discharge', {
+      method: 'POST',
+      token: docToken,
+      data: {
+        doctorNotes: 'Cough clear after examination.',
+        doctorSignature: 'Dr. Ananya Sen',
+        followUpDate: '2027-01-05',
+        publishFinalReport: true,
+      },
+    });
+    assert.equal(visit2DisRes.status, 200);
+    const visit2Pass = await call('/workspace/public-pass/QC-5501?hospital=MAX-01');
+    assert.equal(visit2Pass.status, 200);
+    assert.equal(visit2Pass.body.reports.length, 1);
+    assert.equal(visit2Pass.body.archivedVisits.length, 1);
   } finally {
     await new Promise(resolve => server.close(resolve));
     await prisma.$disconnect();

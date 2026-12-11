@@ -120,6 +120,7 @@ router.get('/scan/:qrSessionId', requireAuth, requireRole('pharmacist'), async (
       where: {
         patientId: patient.id,
         hospitalId: req.hospitalId,
+        visitArchiveId: '',
         status: { in: ['active', 'partially_dispensed', 'fully_dispensed'] },
       },
       include: {
@@ -133,6 +134,7 @@ router.get('/scan/:qrSessionId', requireAuth, requireRole('pharmacist'), async (
       where: {
         patientId: patient.id,
         hospitalId: req.hospitalId,
+        visitArchiveId: '',
       },
       include: {
         metrics: true,

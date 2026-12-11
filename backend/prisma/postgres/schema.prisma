@@ -162,6 +162,7 @@ model Prescription {
   clinicalNotes     String    @default("")
   followUpDate      String    @default("")
   handwrittenImage  String    @default("")
+  visitArchiveId    String    @default("")
   status            String    @default("active") // active | partially_dispensed | fully_dispensed | expired
   issuedAt          DateTime  @default(now())
   validUntil        DateTime
@@ -271,6 +272,7 @@ model LabReport {
   doctorSignature         String  @default("")
   technicianNotes         String  @default("")
   handwrittenImage        String  @default("")
+  visitArchiveId          String  @default("")
   actualTurnaroundMinutes Float?
 
   metrics   LabReportMetric[]

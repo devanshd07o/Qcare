@@ -505,6 +505,7 @@ export interface WorkspaceSnapshot {
   clinicalReports: any[];
   prescriptions: any[];
   dispenseRecords: any[];
+  archivedVisits?: any[];
 }
 
 export const workspaceApi = {
@@ -558,6 +559,7 @@ export const workspaceApi = {
       reports?: any[];
       prescriptions?: any[];
       dispenses?: any[];
+      archivedVisits?: any[];
     }>(`/workspace/public-pass/${encodeURIComponent(query)}${hospitalCode ? `?hospital=${encodeURIComponent(hospitalCode)}` : ''}`, {
       cache: 'no-store',
     }, false),
@@ -605,10 +607,43 @@ export const workspaceApi = {
       reports?: any[];
       prescriptions?: any[];
       dispenses?: any[];
+      archivedVisits?: any[];
     }>('/workspace/public-register', {
       method: 'POST',
       body: JSON.stringify(data),
     }, false),
+
+  startPublicNewCheckup: (
+    query: string,
+    data?: { hospitalCode?: string; chiefComplaint?: string }
+  ) =>
+    apiFetch<{
+      hospital?: ApiHospital;
+      fetchedAt?: string;
+      patient?: any;
+      tokens?: any[];
+      hospitalActiveTokens?: any[];
+      reports?: any[];
+      prescriptions?: any[];
+      dispenses?: any[];
+      archivedVisits?: any[];
+    }>(`/workspace/public-pass/${encodeURIComponent(query)}/new-checkup`, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }, false),
+
+  startPatientNewCheckup: (patientId: string, chiefComplaint?: string) =>
+    apiFetch<{
+      patient: any;
+      tokens: any[];
+      reports: any[];
+      prescriptions: any[];
+      dispenses: any[];
+      archivedVisits?: any[];
+    }>(`/workspace/patients/${encodeURIComponent(patientId)}/new-checkup`, {
+      method: 'POST',
+      body: JSON.stringify({ chiefComplaint: chiefComplaint || '' }),
+    }),
 };
 
 // ── Hospital Onboarding Contact API

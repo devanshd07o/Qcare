@@ -12,7 +12,8 @@ import {
   Pill,
   Activity,
   QrCode,
-  Droplet
+  Droplet,
+  RotateCcw
 } from 'lucide-react';
 import { PortalSidebar } from '../common/PortalSidebar';
 import { belongsToHospital, useHospitalStore } from '../../store/useHospitalStore';
@@ -35,6 +36,7 @@ export const PatientView: React.FC = () => {
     currentHospital,
     currentRoutingPlan,
     clinicalReports,
+    archivedVisits,
     prescriptions,
     queueTokens: allTokens,
     departments,
@@ -47,6 +49,7 @@ export const PatientView: React.FC = () => {
     sidebarExpanded,
     toggleSidebar,
     manuallySwitchNextTest,
+    startNewCheckup,
     updatedAtMs,
     lastQueueSyncAt,
     signOut
@@ -58,6 +61,7 @@ export const PatientView: React.FC = () => {
   const [showHealthCard, setShowHealthCard] = useState(false);
   const [focusedReportTestId, setFocusedReportTestId] = useState<string | null>(null);
   const [prefillUploadTest, setPrefillUploadTest] = useState<{ testId: string; testName: string } | null>(null);
+  const [newCheckupReason, setNewCheckupReason] = useState('');
 
   useGlobalShortcuts((e) => {
     if (e.key === 'Escape') {
@@ -118,6 +122,26 @@ export const PatientView: React.FC = () => {
   const patientPrescriptions = prescriptions.filter(
     rx => belongsToHospital(rx, currentHospital) && (rx.patientId === selectedPatient.id || rx.patientUhid.toUpperCase() === selectedPatient.uhid.toUpperCase())
   );
+
+  // Archived completed checkups for this patient in this hospital
+  const patientArchivedVisits = archivedVisits.filter(
+    v =>
+      belongsToHospital(v, currentHospital) &&
+      (v.patientId === selectedPatient.id || v.patientUhid.toUpperCase() === selectedPatient.uhid.toUpperCase())
+  );
+
+  const isCheckupComplete =
+    selectedPatient.status === 'discharged' || selectedPatient.doctorReviewStatus === 'completed';
+
+  const handleStartNewCheckup = (overrideReason?: string) => {
+    const res = startNewCheckup(selectedPatient.id, overrideReason ?? newCheckupReason);
+    if (res.success) {
+      setNewCheckupReason('');
+      setFocusedReportTestId(null);
+      setPrefillUploadTest(null);
+      setActiveTab('journey');
+    }
+  };
 
   // Patient tokens
   const patientTokens = queueTokens.filter(t => t.patientId === selectedPatient.id);
@@ -209,7 +233,8 @@ export const PatientView: React.FC = () => {
             id: 'history',
             label: language === 'hi' ? 'मेरा रिकॉर्ड' : 'Visit History',
             Icon: Activity,
-            showCollapsedBadge: false
+            count: patientArchivedVisits.length,
+            showCollapsedBadge: patientArchivedVisits.length > 0
           }
         ]}
         actionItems={[
@@ -308,6 +333,56 @@ export const PatientView: React.FC = () => {
         </div>
       </header>
 
+      {/* Top New Checkup Section (Appears immediately once checkup is completed — archives old reports into History & resets Dashboard) */}
+      {isCheckupComplete && (
+        <section
+          aria-label="Start a new checkup"
+          className="rounded-[10px] border border-[#087C80]/35 bg-[#F0FDFA] p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide bg-[#087C80] text-white">
+                {language === 'hi' ? 'जाँच पूर्ण' : 'Checkup Complete'}
+              </span>
+              <h2 className="text-sm font-bold text-[#0F172A]">
+                {language === 'hi'
+                  ? 'अगला या नया चेकअप शुरू करें'
+                  : 'Need another checkup or follow-up visit?'}
+              </h2>
+            </div>
+            <p className="text-xs text-[#334155] max-w-prose leading-relaxed">
+              {language === 'hi'
+                ? 'नया चेकअप शुरू करने पर इस विज़िट की सभी रिपोर्ट्स, फोटो और दवाइयाँ "मेरा रिकॉर्ड (History)" में सेव हो जाएंगी और आपका नया डैशबोर्ड खुल जाएगा।'
+                : 'Starting a new checkup saves all current reports, medicines & handwritten notes to Visit History and opens a fresh checkup dashboard.'}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0 w-full lg:w-auto">
+            <input
+              type="text"
+              value={newCheckupReason}
+              onChange={e => setNewCheckupReason(e.target.value)}
+              placeholder={
+                language === 'hi'
+                  ? 'नए चेकअप का कारण (जैसे: फॉलो-अप, बुखार)'
+                  : 'Reason for new checkup (optional)'
+              }
+              className="min-h-[44px] sm:min-h-[40px] px-3 rounded-[8px] border border-[#CBD5E1] bg-white text-base sm:text-[13px] text-[#0F172A] placeholder:text-[#64748B] outline-none focus:border-[#087C80] w-full sm:w-64"
+            />
+            <button
+              type="button"
+              onClick={() => handleStartNewCheckup()}
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-[8px] bg-[#087C80] hover:bg-[#066569] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer shrink-0"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>
+                {language === 'hi' ? 'नया चेकअप · डैशबोर्ड खोलें' : 'New Checkup · Open Dashboard'}
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* TAB 1: Clean 1-2-3 Visit Guide ("Where to Go Next" First — Map & Reports Live in Sidebar Tabs) */}
       {activeTab === 'journey' && (
         <div className="space-y-5">
@@ -366,6 +441,8 @@ export const PatientView: React.FC = () => {
           patientName={selectedPatient.name}
           initialTestId={focusedReportTestId}
           prefillUploadTest={prefillUploadTest}
+          archivedVisitsCount={patientArchivedVisits.length}
+          onOpenHistory={() => setActiveTab('history')}
           onConsumePrefill={() => {
             setFocusedReportTestId(null);
             setPrefillUploadTest(null);
@@ -402,6 +479,8 @@ export const PatientView: React.FC = () => {
           reports={patientReports}
           onViewReports={() => setActiveTab('reports')}
           onViewPrescriptions={() => setActiveTab('prescriptions')}
+          onStartNewCheckup={handleStartNewCheckup}
+          language={language}
         />
       )}
 

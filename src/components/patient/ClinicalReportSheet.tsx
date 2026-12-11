@@ -24,6 +24,8 @@ interface ClinicalReportSheetProps {
   patientName: string;
   initialTestId?: string | null;
   prefillUploadTest?: { testId: string; testName: string } | null;
+  archivedVisitsCount?: number;
+  onOpenHistory?: () => void;
   onConsumePrefill?: () => void;
   onBack?: () => void;
 }
@@ -198,6 +200,8 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
   patientName,
   initialTestId,
   prefillUploadTest,
+  archivedVisitsCount = 0,
+  onOpenHistory,
   onConsumePrefill,
   onBack,
 }) => {
@@ -817,6 +821,19 @@ export const ClinicalReportSheet: React.FC<ClinicalReportSheetProps> = ({
               ? 'लैब द्वारा जांच पूरी होते ही आपकी रिपोर्ट यहाँ जुड़ जाएगी। यदि आपके पास पहले से बाहर की रिपोर्ट है तो ऊपर "अपलोड करें" पर टैप करें।'
               : 'Your test results will appear here automatically once completed by the lab, or you can upload an outside report anytime.'}
           </p>
+          {archivedVisitsCount > 0 && onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-[8px] bg-[#E6F4F4] border border-[#087C80]/30 text-[#087C80] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>
+                {hi
+                  ? `पिछले ${archivedVisitsCount} चेकअप की रिपोर्ट्स इतिहास में देखें व संकलित करें`
+                  : `View & Compile ${archivedVisitsCount} Archived Checkup(s) in History`}
+              </span>
+            </button>
+          )}
         </div>
       ) : filteredReports.length === 0 ? (
         <div className="p-8 text-center bg-white rounded-[10px] border border-[#E2E8F0] text-xs text-[#64748B]">

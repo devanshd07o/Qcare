@@ -189,7 +189,8 @@ export default function App() {
                 hospitalActiveTokens: remote.hospitalActiveTokens || [],
                 reports: remote.reports || [],
                 prescriptions: remote.prescriptions || [],
-                dispenses: remote.dispenses || []
+                dispenses: remote.dispenses || [],
+                archivedVisits: remote.archivedVisits || []
               });
             }
           })
@@ -218,6 +219,7 @@ export default function App() {
               reports: remote.reports || [],
               prescriptions: remote.prescriptions || [],
               dispenses: remote.dispenses || [],
+              archivedVisits: remote.archivedVisits || [],
               isRefresh: true
             });
           }

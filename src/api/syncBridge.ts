@@ -8,6 +8,7 @@ import {
   workspaceApi,
 } from './client';
 import type {
+  ArchivedVisitRecord,
   ClinicalReport,
   Patient,
   PharmacyDispenseRecord,
@@ -91,6 +92,7 @@ export async function fetchHospitalSnapshotFromBackend(hospitalCode: string): Pr
   clinicalReports: ClinicalReport[];
   prescriptions: Prescription[];
   dispenseRecords: PharmacyDispenseRecord[];
+  archivedVisits?: ArchivedVisitRecord[];
 } | null> {
   if (!canSyncBackend() || hasPendingSync()) return null;
   const snap = await workspaceApi.getSnapshot(hospitalCode);
@@ -100,6 +102,7 @@ export async function fetchHospitalSnapshotFromBackend(hospitalCode: string): Pr
     clinicalReports: snap.clinicalReports as ClinicalReport[],
     prescriptions: snap.prescriptions as Prescription[],
     dispenseRecords: snap.dispenseRecords as PharmacyDispenseRecord[],
+    archivedVisits: (snap.archivedVisits || []) as ArchivedVisitRecord[],
   };
 }
 
@@ -329,4 +332,61 @@ export function syncPublicNextTest(
   enqueueBackendSync(async () => {
     await workspaceApi.updatePublicPassNextTest(passQuery, testId, hospitalCode);
   }, onError, false);
+}
+
+export function syncNewPatientCheckup(
+  passQuery: string,
+  patientId: string,
+  hospitalCode?: string,
+  chiefComplaint?: string,
+  onSynced?: (remote: {
+    hospitalCode?: string;
+    fetchedAt?: string;
+    patient: any;
+    tokens: any[];
+    hospitalActiveTokens?: any[];
+    reports: any[];
+    prescriptions: any[];
+    dispenses: any[];
+    archivedVisits?: any[];
+  }) => void,
+  onError?: (m: string) => void
+): void {
+  const useStaffAuth = Boolean(getAccessToken()) && !passQuery;
+  enqueueBackendSync(async () => {
+    if (getAccessToken() && patientId) {
+      const res = await workspaceApi.startPatientNewCheckup(patientId, chiefComplaint);
+      if (res.patient && onSynced) {
+        onSynced({
+          hospitalCode,
+          patient: res.patient,
+          tokens: res.tokens || [],
+          reports: res.reports || [],
+          prescriptions: res.prescriptions || [],
+          dispenses: res.dispenses || [],
+          archivedVisits: res.archivedVisits || [],
+        });
+      }
+      return;
+    }
+    if (passQuery) {
+      const res = await workspaceApi.startPublicNewCheckup(passQuery, {
+        hospitalCode,
+        chiefComplaint,
+      });
+      if (res.patient && onSynced) {
+        onSynced({
+          hospitalCode: res.hospital?.code || hospitalCode,
+          fetchedAt: res.fetchedAt,
+          patient: res.patient,
+          tokens: res.tokens || [],
+          hospitalActiveTokens: res.hospitalActiveTokens || [],
+          reports: res.reports || [],
+          prescriptions: res.prescriptions || [],
+          dispenses: res.dispenses || [],
+          archivedVisits: res.archivedVisits || [],
+        });
+      }
+    }
+  }, onError, useStaffAuth);
 }

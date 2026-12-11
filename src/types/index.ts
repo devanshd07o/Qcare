@@ -58,6 +58,7 @@ export interface ClinicalReport {
   doctorSignature?: string;
   handwrittenImage?: string;
   followUpDate?: string;
+  visitArchiveId?: string;
 }
 
 export interface DepartmentLocation {
@@ -319,6 +320,7 @@ export interface Prescription {
   diagnosis?: string;
   followUpDate?: string;
   handwrittenImage?: string;
+  visitArchiveId?: string;
   status: 'active' | 'partially_dispensed' | 'fully_dispensed' | 'expired';
   dispensedAt?: string;
   dispensedBy?: string;
@@ -375,4 +377,25 @@ export interface MedicalHistoryEntry {
   title: string;
   summary: string;
   linkedId?: string;
+}
+
+export interface ArchivedVisitRecord {
+  archiveId: string;
+  patientId: string;
+  patientUhid: string;
+  patientName: string;
+  hospitalId?: string;
+  hospitalCode?: string;
+  opdTokenNumber: string;
+  completedAt: string;
+  chiefComplaint: string;
+  doctorName: string;
+  doctorRoom?: string;
+  doctorNotes?: string;
+  followUpDate?: string;
+  diagnosis?: string;
+  prescribedTests: string[];
+  reports: ClinicalReport[];
+  prescriptions: Prescription[];
+  dispenses: PharmacyDispenseRecord[];
 }
