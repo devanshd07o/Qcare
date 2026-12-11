@@ -71,7 +71,8 @@ export async function authenticateStationBackend(
   } catch (err: unknown) {
     const isNetworkErr =
       err instanceof TypeError ||
-      (err instanceof Error && /failed to fetch|networkerror|load failed/i.test(err.message));
+      err instanceof SyntaxError ||
+      (err instanceof Error && /failed to fetch|networkerror|load failed|non-json|backend api unavailable|unexpected token|<!doctype/i.test(err.message));
     if (isNetworkErr) {
       clearTokens();
       return { ok: false, unreachable: true, error: 'Backend API unavailable.' };

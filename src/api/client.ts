@@ -111,6 +111,11 @@ export async function apiFetch<T>(
     throw new Error(body.error ?? `Request failed: ${res.status}`);
   }
 
+  const contentType = res.headers.get('content-type') ?? '';
+  if (res.status !== 204 && !contentType.toLowerCase().includes('application/json')) {
+    throw new Error('Backend API unavailable (non-JSON response).');
+  }
+
   return res.json() as Promise<T>;
 }
 
