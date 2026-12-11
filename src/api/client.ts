@@ -2,12 +2,9 @@
 // All API calls go through here. Handles auth tokens, refresh, errors.
 
 export function resolveApiBase(configuredOverride?: string, hostnameOverride?: string): string {
-  const configured = (
-    configuredOverride ??
-    ((typeof import.meta !== 'undefined' &&
-      (import.meta as unknown as { env?: Record<string, string> })?.env?.['VITE_API_URL']) ||
-      '')
-  ).trim();
+  const envApiUrl =
+    typeof import.meta.env !== 'undefined' ? (import.meta.env.VITE_API_URL ?? '') : '';
+  const configured = String(configuredOverride ?? envApiUrl).trim();
   if (!configured) return '/api';
   const isConfiguredLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
   const activeHostname =
