@@ -1,3 +1,5 @@
+import { resolveApiBase } from '../api/client';
+
 /**
  * Q-Bie AI Engine - Powered by Groq Cloud API
  * Real-time patient hospital companion with dynamic patient context & multi-key rotation.
@@ -47,10 +49,7 @@ export interface QBiePatientContext {
 }
 
 // Backend proxy endpoint keeps AI API keys off the public client bundle
-const API_BASE = (
-  (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> })?.env?.['VITE_API_URL']) ||
-  '/api'
-).replace(/\/+$/, '');
+const API_BASE = resolveApiBase();
 
 type QBieProxyPayload =
   | { mode: 'patient'; question: string; lang?: 'en' | 'hi'; context: QBiePatientContext }

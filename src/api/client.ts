@@ -1,7 +1,26 @@
 // QCare API Client — Frontend ↔ Backend bridge
 // All API calls go through here. Handles auth tokens, refresh, errors.
 
-const API_BASE = import.meta.env['VITE_API_URL'] ?? '/api';
+export function resolveApiBase(): string {
+  const configured = (
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: Record<string, string> })?.env?.['VITE_API_URL']) ||
+    ''
+  ).trim();
+  if (!configured) return '/api';
+  const isConfiguredLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
+  if (
+    isConfiguredLocal &&
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return '/api';
+  }
+  return configured.replace(/\/+$/, '');
+}
+
+const API_BASE = resolveApiBase();
 
 function safeGetStorage(key: string): string | null {
   try {

@@ -44,13 +44,16 @@ export function NumberTicker({
     () =>
       springValue.on('change', latest => {
         if (ref.current) {
+          const rounded = Number(latest.toFixed(decimalPlaces));
+          const normalized =
+            Object.is(rounded, -0) || (startValue >= 0 && value >= 0 && rounded < 0) ? 0 : rounded;
           ref.current.textContent = Intl.NumberFormat('en-US', {
             minimumFractionDigits: decimalPlaces,
             maximumFractionDigits: decimalPlaces
-          }).format(Number(latest.toFixed(decimalPlaces)));
+          }).format(normalized);
         }
       }),
-    [springValue, decimalPlaces]
+    [springValue, decimalPlaces, startValue, value]
   );
 
   return (
