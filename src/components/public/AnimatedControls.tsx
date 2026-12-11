@@ -217,7 +217,7 @@ export const QCarePhotoGallery: React.FC<{
 
   return (
     <div
-      className="select-none"
+      className="relative z-0 isolate select-none"
       data-active-slide={`0${activeIdx + 1}`}
     >
       {/* 3D Spring Stacked Card Deck Stage */}

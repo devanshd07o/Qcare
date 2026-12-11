@@ -1,17 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Building2,
-  ChevronDown,
-  Clock,
-  Globe,
-  LogIn,
-  MapPin,
-  Menu,
-  QrCode,
-  Stethoscope,
-  UserPlus,
-  X,
-} from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { REGISTERED_HOSPITALS } from '../../data/mockHospitalData';
 import { useHospitalStore, upsertPublicPatientPassAction } from '../../store/useHospitalStore';
 import { workspaceApi } from '../../api/client';
@@ -32,6 +20,7 @@ import {
  * Header -> Hero & Pass Tracking -> Hospital Selection -> Compact Workflow -> Collapsible Hospital Setup Request -> Footer
  *
  * Adapted from curated MIT templates in D:\LetsCode\UI_COMPONENTS:
+ * - uiverse-galaxy\Buttons\cssbuttons-io_friendly-dragon-76.html (Hover-lift shadow header pills)
  * - uiverse-galaxy\Buttons\adamgiebl_new-bird-34.html (QCareCapsuleSlideButton)
  * - uiverse-galaxy\Buttons\abrahamcalsin_sour-donkey-65.html (QCareSwipeButton)
  * - uiverse-galaxy\Inputs\adamgiebl_hot-cat-14.html (Animated underline focus field)
@@ -188,40 +177,50 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)] font-sans selection:bg-[var(--accent-primary)] selection:text-white">
       {/* ========================================================
-          1. SIMPLIFIED HEADER (Single clean CTA + Clear Links)
+          1. STICKY PILL HEADER (Hover-lift + bottom shadow, strictly above hero gallery z-index)
          ======================================================== */}
-      <header className="sticky top-0 z-40 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-[70] bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] shadow-[0_6px_24px_-12px_rgba(16,42,67,0.12)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[70px] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-lg p-1"
+            className="flex items-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-full px-2 py-1 transition-transform duration-200 hover:-translate-y-0.5"
             aria-label="QCare Home"
           >
             <img src="/logo-glossy.png" alt="QCare" className="h-8 sm:h-9 w-auto object-contain select-none" />
           </button>
 
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
+          >
             <button
               type="button"
               onClick={() => scrollToSection('hospitals')}
-              className="min-h-[44px] px-3.5 rounded-lg text-sm font-medium text-[var(--status-neutral)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer transition-colors duration-150"
+              className="qc-header-pill"
             >
               {lang === 'hi' ? 'अस्पताल' : 'Hospitals'}
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('how-it-works')}
-              className="min-h-[44px] px-3.5 rounded-lg text-sm font-medium text-[var(--status-neutral)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer transition-colors duration-150"
+              className="qc-header-pill"
             >
               {lang === 'hi' ? 'यह कैसे काम करता है' : 'How It Works'}
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('add-hospital', true)}
-              className="min-h-[44px] px-3.5 rounded-lg text-sm font-medium text-[var(--status-neutral)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer transition-colors duration-150"
+              className="qc-header-pill"
             >
               {lang === 'hi' ? 'संपर्क' : 'Contact'}
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('add-hospital', true)}
+              className="qc-header-pill"
+            >
+              {lang === 'hi' ? 'अस्पताल जोड़ें' : 'Add Your Hospital'}
             </button>
           </nav>
 
@@ -230,26 +229,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               type="button"
               onClick={() => setLanguage(lang === 'en' ? 'hi' : 'en')}
               aria-label="Switch display language"
-              className="min-h-[44px] px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-subtle)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150"
+              className="qc-header-pill !min-h-[44px] !bg-[var(--bg-page)] !border-[var(--border-subtle)] !px-3.5 text-xs font-semibold text-[var(--text-primary)]"
             >
-              <Globe className="w-4 h-4 text-[var(--accent-primary)]" />
-              <span>{lang === 'hi' ? 'English' : 'हिंदी'}</span>
+              {lang === 'hi' ? 'English' : 'हिंदी'}
             </button>
 
-            <QCareSwipeButton
+            <button
+              type="button"
               onClick={() => onNavigateLogin({ tab: 'staff' })}
-              className="whitespace-nowrap px-3 sm:px-5 text-xs sm:text-sm shrink-0"
+              className="qc-header-pill-primary !px-4 sm:!px-5 text-xs sm:text-sm shrink-0"
             >
-              <LogIn className="w-4 h-4" />
-              <span>{lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}</span>
-            </QCareSwipeButton>
+              {lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}
+            </button>
 
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-expanded={mobileMenuOpen}
               aria-label="Toggle navigation menu"
-              className="md:hidden min-h-[44px] min-w-[44px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors duration-150"
+              className="md:hidden min-h-[44px] min-w-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-sm"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -257,18 +255,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 space-y-1.5">
+          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
             <button
               type="button"
               onClick={() => scrollToSection('hospitals')}
-              className="w-full min-h-[44px] px-3 rounded-lg text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer"
+              className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
               {lang === 'hi' ? 'अस्पताल चुनें' : 'Hospitals'}
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('how-it-works')}
-              className="w-full min-h-[44px] px-3 rounded-lg text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer"
+              className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
               {lang === 'hi' ? 'यह कैसे काम करता है' : 'How It Works'}
             </button>
@@ -278,14 +276,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                 setMobileMenuOpen(false);
                 onNavigateLogin({ tab: 'patient', patientMode: 'register' });
               }}
-              className="w-full min-h-[44px] px-3 rounded-lg text-left text-sm font-semibold text-[var(--accent-primary)] hover:bg-[var(--accent-subtle)] cursor-pointer"
+              className="qc-header-pill w-full !justify-start !bg-[var(--accent-subtle)] !border-[var(--accent-primary)]/25 text-sm font-semibold text-[var(--accent-primary)]"
             >
               {lang === 'hi' ? 'पंजीकरण करें' : 'New Patient Registration'}
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('add-hospital', true)}
-              className="w-full min-h-[44px] px-3 rounded-lg text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-subtle)] cursor-pointer"
+              className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
               {lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital'}
             </button>
@@ -319,7 +317,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                 <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 pt-1">
                   <QCareCapsuleSlideButton
                     onClick={() => onNavigateLogin({ tab: 'patient', patientMode: 'register' })}
-                    icon={<UserPlus className="w-4 h-4 stroke-[2.25]" />}
                   >
                     {lang === 'hi' ? 'पंजीकरण करें' : 'New Patient Registration'}
                   </QCareCapsuleSlideButton>
@@ -343,8 +340,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                   >
                     <QCareBorderBeam size={72} duration={6} />
 
-                    <div className="qc-underline-wrap relative flex items-center gap-2.5 px-2.5 flex-1 min-w-0 bg-[var(--bg-surface)] rounded-lg border border-[var(--border-subtle)]">
-                      <QrCode className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <div className="qc-underline-wrap relative flex items-center px-3 flex-1 min-w-0 bg-[var(--bg-surface)] rounded-lg border border-[var(--border-subtle)]">
                       <input
                         type="text"
                         value={quickPassInput}
@@ -412,46 +408,54 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               </QCareInteractiveHoverButton>
             </div>
 
-            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {REGISTERED_HOSPITALS.map((hosp) => (
+            <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {REGISTERED_HOSPITALS.map((hosp, idx) => (
                 <article
                   key={hosp.id}
-                  className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-primary)] hover:-translate-y-0.5 transition-[border-color,transform] duration-200"
+                  className="group min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 flex flex-col justify-between gap-4 hover:-translate-y-1 hover:border-[var(--accent-primary)] hover:shadow-[0_14px_28px_-10px_rgba(16,42,67,0.14)] transition-[transform,border-color,box-shadow] duration-200"
                 >
                   <div className="space-y-3 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-base font-bold text-[var(--text-primary)] leading-snug">
-                          {hosp.shortName}
-                        </h3>
-                        <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                          {hosp.name}
-                        </p>
-                      </div>
-                      <span className="shrink-0 px-2 py-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-page)] text-[11px] font-bold tabular-nums text-[var(--text-primary)]">
-                        {hosp.code}
+                    {/* Architectural Top Meta Bar — Code relocated cleanly out of boxed badge pills */}
+                    <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-[var(--border-subtle)]">
+                      <span className="text-[11px] font-bold tracking-[0.14em] uppercase text-[var(--accent-primary)] tabular-nums">
+                        {String(idx + 1).padStart(2, '0')} · {hosp.code}
+                      </span>
+                      <span className="text-xs font-medium text-[var(--text-secondary)] truncate">
+                        {hosp.locality ? `${hosp.locality}, ${hosp.city}` : hosp.city}
                       </span>
                     </div>
 
-                    <div className="space-y-1.5 text-xs text-[var(--status-neutral)] pt-2 border-t border-[var(--border-subtle)]">
-                      <div className="flex items-start gap-2">
-                        <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
-                        <span className="truncate">{hosp.locality ? `${hosp.locality}, ${hosp.city}` : hosp.city}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Stethoscope className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                        <span className="truncate">
-                          {hosp.doctorName || 'Doctor'} · {hosp.doctorRoom || 'OPD Room'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                        <span className="tabular-nums truncate">{hosp.opdTimings || 'Mon–Sat · 08:30 AM – 02:00 PM'}</span>
-                      </div>
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-snug">
+                        {hosp.shortName}
+                      </h3>
+                      <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
+                        {hosp.name}
+                      </p>
                     </div>
+
+                    {/* Structured Key-Value Clinical Panel (Zero Inline Outline SVGs) */}
+                    <dl className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] px-3.5 py-2.5 text-xs">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] shrink-0">
+                          {lang === 'hi' ? 'डॉक्टर' : 'OPD Doctor'}
+                        </dt>
+                        <dd className="font-medium text-[var(--text-primary)] truncate text-right">
+                          {hosp.doctorName || 'Doctor'} · {hosp.doctorRoom || 'OPD Room'}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] shrink-0">
+                          {lang === 'hi' ? 'OPD समय' : 'OPD Hours'}
+                        </dt>
+                        <dd className="font-medium text-[var(--text-primary)] tabular-nums truncate text-right">
+                          {hosp.opdTimings || 'Mon–Sat · 08:30 AM – 02:00 PM'}
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
                     <QCareSwipeButton
                       onClick={() =>
                         onNavigateLogin({
@@ -460,10 +464,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                           hospitalCode: hosp.code,
                         })
                       }
-                      className="text-xs px-2.5"
+                      className="text-xs px-3"
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>{lang === 'hi' ? 'पंजीकरण करें' : 'Register Visit'}</span>
+                      {lang === 'hi' ? 'पंजीकरण करें' : 'Register Visit'}
                     </QCareSwipeButton>
 
                     <QCareInteractiveHoverButton
@@ -474,7 +477,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                           hospitalCode: hosp.code,
                         })
                       }
-                      className="px-2.5"
+                      className="px-3"
                     >
                       {lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}
                     </QCareInteractiveHoverButton>
@@ -531,30 +534,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
               <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[var(--accent-subtle)] text-[var(--accent-primary)] flex items-center justify-center shrink-0">
-                    <Building2 className="w-5 h-5" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
+                    {lang === 'hi' ? 'अस्पताल पंजीकरण' : 'Hospital Onboarding'}
                   </div>
-                  <div className="min-w-0">
-                    <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">
-                      {lang === 'hi' ? 'अपने अस्पताल के लिए QCare अनुरोध करें' : 'Request QCare for Your Hospital'}
-                    </h2>
-                    <p className="text-sm text-[var(--text-secondary)] mt-0.5 max-w-prose">
-                      {lang === 'hi'
-                        ? 'स्टाफ खाते बनाने से पहले जांच के लिए अपने अस्पताल का विवरण भेजें।'
-                        : 'Send your hospital details for review before we set up staff accounts.'}
-                    </p>
-                  </div>
+                  <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-1">
+                    {lang === 'hi' ? 'अपने अस्पताल के लिए QCare अनुरोध करें' : 'Request QCare for Your Hospital'}
+                  </h2>
+                  <p className="text-sm text-[var(--text-secondary)] mt-0.5 max-w-prose">
+                    {lang === 'hi'
+                      ? 'स्टाफ खाते बनाने से पहले जांच के लिए अपने अस्पताल का विवरण भेजें।'
+                      : 'Send your hospital details for review before we set up staff accounts.'}
+                  </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setSetupExpanded((prev) => !prev)}
                   aria-expanded={setupExpanded}
-                  className="min-h-[44px] px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] hover:bg-[var(--bg-surface-subtle)] text-sm font-semibold text-[var(--text-primary)] inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors duration-150"
+                  className="qc-header-pill !min-h-[44px] !bg-[var(--bg-page)] !border-[var(--border-subtle)] !px-4 text-sm font-semibold text-[var(--text-primary)] shrink-0"
                 >
                   <span>{setupExpanded ? (lang === 'hi' ? 'फॉर्म छुपाएं' : 'Hide Form') : (lang === 'hi' ? 'अपना अस्पताल जोड़ें' : 'Add Your Hospital')}</span>
-                  <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${setupExpanded ? 'rotate-180' : ''}`} />
                 </button>
               </div>
 
