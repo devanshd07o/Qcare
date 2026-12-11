@@ -216,7 +216,10 @@ export const QCarePhotoGallery: React.FC<{
   };
 
   return (
-    <div className="space-y-4 select-none">
+    <div
+      className="select-none"
+      data-active-slide={`0${activeIdx + 1}`}
+    >
       {/* 3D Spring Stacked Card Deck Stage */}
       <div className="relative mx-auto w-full pb-8 px-1 sm:px-3">
         <div className="relative aspect-[16/10] w-full">
@@ -275,11 +278,41 @@ export const QCarePhotoGallery: React.FC<{
 
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
 
-                  {/* Top badge */}
-                  <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2">
+                  {/* Top bar: slide counter + subtle prev/next arrows */}
+                  <div className="pointer-events-none absolute top-3 inset-x-3 flex items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-md bg-slate-950/75 border border-white/15 text-[11px] font-bold tabular-nums text-white">
                       0{idx + 1} / 0{frames.length}
                     </span>
+
+                    {isTop && (
+                      <div
+                        className="pointer-events-auto inline-flex items-center rounded-lg bg-slate-950/65 backdrop-blur-sm border border-white/15 divide-x divide-white/15"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrev();
+                          }}
+                          aria-label="Previous photo card"
+                          className="min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 rounded-l-lg cursor-pointer transition-colors duration-150"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNext();
+                          }}
+                          aria-label="Next photo card"
+                          className="min-h-[44px] min-w-[44px] sm:min-h-[34px] sm:min-w-[34px] flex items-center justify-center text-white/90 hover:text-white hover:bg-white/10 rounded-r-lg cursor-pointer transition-colors duration-150"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Card caption */}
@@ -306,58 +339,6 @@ export const QCarePhotoGallery: React.FC<{
               </motion.div>
             );
           })}
-        </div>
-      </div>
-
-      {/* Bottom Interactive Deck Controls (motion-primitives indicator strip) */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-1.5" role="tablist" aria-label="Gallery slides">
-          {frames.map((frame, idx) => {
-            const isActive = idx === activeIdx;
-            return (
-              <button
-                key={frame.src}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveIdx(idx)}
-                aria-label={frame.label[lang]}
-                className={`relative min-h-[38px] min-w-[44px] px-2.5 rounded-lg text-xs font-bold tabular-nums cursor-pointer transition-colors duration-150 ${
-                  isActive
-                    ? 'text-white'
-                    : 'text-[var(--text-secondary)] bg-[var(--bg-page)] border border-[var(--border-subtle)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="qcare-deck-pill"
-                    transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                    className="absolute inset-0 rounded-lg bg-[var(--accent-primary)]"
-                  />
-                )}
-                <span className="relative z-10">0{idx + 1}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handlePrev}
-            aria-label="Previous photo card"
-            className="min-h-[38px] min-w-[42px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-subtle)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors duration-150 active:scale-95"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={handleNext}
-            aria-label="Next photo card"
-            className="min-h-[38px] min-w-[42px] rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-subtle)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors duration-150 active:scale-95"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
         </div>
       </div>
     </div>
