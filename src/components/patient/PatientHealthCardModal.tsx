@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import QRCode from 'qrcode';
-import { 
-  X, 
-  QrCode, 
-  Printer, 
-  Check, 
-  ShieldCheck, 
+import {
+  X,
+  QrCode,
+  Printer,
+  Check,
+  ShieldCheck,
   Droplet,
   Copy
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { Patient, Hospital } from '../../types';
 
 interface PatientHealthCardModalProps {
@@ -40,144 +40,169 @@ export const PatientHealthCardModal: React.FC<PatientHealthCardModalProps> = ({
   }, [patient.qrSessionId, hospital.code]);
 
   const copyUhid = () => {
-    navigator.clipboard.writeText(patient.uhid);
+    navigator.clipboard?.writeText(patient.uhid);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const bloodGroup = (patient as typeof patient & { bloodGroup?: string }).bloodGroup;
+  const passCode = patient.qrSessionId || 'QC-PASS';
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-scaleUp">
-        
-        {/* Top Header */}
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-teal-700" />
-            <span className="font-extrabold text-xs uppercase tracking-wider text-slate-800">
-              QCare Official Patient Digital Pass
-            </span>
+    <div
+      className="fixed inset-0 z-[60] bg-[#102A43]/[0.16] flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="health-card-modal-title"
+      onClick={e => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white rounded-[12px] border border-[#E2E8F0] shadow-[0_12px_36px_rgba(15,23,42,0.18)] max-w-[380px] sm:max-w-[620px] w-full overflow-hidden">
+        {/* Clean Modal Header */}
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E2E8F0] flex items-center justify-between gap-3 bg-[#F8FAFC]">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-[#087C80] shrink-0" strokeWidth={1.75} />
+            <h2
+              id="health-card-modal-title"
+              className="font-semibold text-[13px] sm:text-sm text-[#0F172A] truncate"
+            >
+              QCare Digital Health Card
+            </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Close health card"
+            className="w-9 h-9 rounded-[8px] border border-[#E2E8F0] bg-white hover:bg-[#F1F5F9] text-[#475569] flex items-center justify-center transition-colors duration-150 shrink-0 cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Digital Card Body (Styled like an executive Apple Wallet / Hospital Smart Pass) */}
-        <div className="p-6 space-y-6">
-          <div className="relative rounded-3xl bg-gradient-to-br from-teal-900 via-slate-900 to-slate-950 text-white p-6 shadow-xl border border-teal-800/80 space-y-5 overflow-hidden">
-            {/* Ambient subtle glow circles */}
-            <div className="absolute -top-12 -right-12 w-36 h-36 bg-teal-500/20 rounded-full blur-2xl pointer-events-none" />
-            <div className="absolute -bottom-10 -left-10 w-32 h-32 bg-blue-500/20 rounded-full blur-2xl pointer-events-none" />
+        {/* Landscape Wallet/ID Card Body (~1.65:1 ratio on sm+ desktop, clean compact pass on 390px mobile) */}
+        <div className="p-4 sm:p-6 space-y-4">
+          <div className="relative rounded-[12px] bg-gradient-to-br from-[#102A43] via-[#102A43] to-[#0B3B49] text-white border border-[#1E3A5F] shadow-[0_8px_24px_rgba(16,42,67,0.22)] overflow-hidden">
+            {/* Top accent bar */}
+            <div className="h-1.5 w-full bg-[#087C80]" />
 
-            {/* Hospital branding & card type */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-teal-500 text-white flex items-center justify-center font-black text-xs">
-                  Q
+            <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-stretch sm:justify-between gap-4 sm:gap-5">
+              {/* Left Identity Zone */}
+              <div className="flex-1 min-w-0 flex flex-col justify-between gap-4">
+                {/* Hospital Header */}
+                <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/12">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-[8px] bg-[#087C80] text-white flex items-center justify-center font-bold text-sm shrink-0">
+                      Q
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs sm:text-[13px] text-white leading-snug">
+                        {hospital.name}
+                      </div>
+                      <div className="text-[11px] text-[#99F6E4]/85 tabular-nums">
+                        Center {hospital.code} · Digital Health Pass
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold tracking-[0.04em] uppercase bg-white/12 text-[#99F6E4] border border-white/15 px-2 py-0.5 rounded-[6px]">
+                    Active
+                  </span>
                 </div>
-                <div>
-                  <h4 className="font-black text-xs text-white tracking-wide">{hospital.name}</h4>
-                  <p className="text-[10px] text-teal-300">National Healthcare Network</p>
+
+                {/* Patient Name & Attributes */}
+                <div className="space-y-1.5 min-w-0">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#94A3B8] block">
+                    Patient Name
+                  </span>
+                  <h3 className="text-lg sm:text-[22px] font-bold text-white tracking-[-0.01em] leading-tight truncate">
+                    {patient.name}
+                  </h3>
+                  <div className="flex items-center gap-2 flex-wrap text-xs text-slate-200 tabular-nums pt-0.5">
+                    <span>{patient.age}Y · {patient.gender}</span>
+                    {bloodGroup && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-white/10 text-amber-200 font-semibold text-[11px]">
+                        <Droplet className="w-3 h-3 fill-current" />
+                        <span>{bloodGroup}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* UHID / OPD / Registered Strip */}
+                <div className="pt-3 border-t border-white/12 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 text-xs">
+                  <div className="shrink-0">
+                    <span className="text-[9px] font-semibold uppercase tracking-[0.05em] text-[#94A3B8] block">
+                      UHID Number
+                    </span>
+                    <span className="font-semibold text-white tabular-nums whitespace-nowrap block mt-0.5">
+                      {patient.uhid}
+                    </span>
+                  </div>
+                  <div className="shrink-0">
+                    <span className="text-[9px] font-semibold uppercase tracking-[0.05em] text-[#94A3B8] block">
+                      OPD Token
+                    </span>
+                    <span className="font-semibold text-[#99F6E4] tabular-nums whitespace-nowrap block mt-0.5">
+                      #{patient.opdTokenNumber || 'OPD'}
+                    </span>
+                  </div>
+                  <div className="shrink-0 sm:text-right">
+                    <span className="text-[9px] font-semibold uppercase tracking-[0.05em] text-[#94A3B8] block">
+                      Registered
+                    </span>
+                    <span className="font-semibold text-white tabular-nums whitespace-nowrap block mt-0.5">
+                      {patient.registrationTime || 'Today'}
+                    </span>
+                  </div>
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-teal-200 bg-white/10 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                Digital ID
-              </span>
-            </div>
 
-            {/* Patient Core Details */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <span className="text-[10px] font-bold text-teal-300 uppercase tracking-widest block">
-                  Patient Name
-                </span>
-                <h3 className="text-xl font-black text-white tracking-tight text-balance leading-tight">
-                  {patient.name}
-                </h3>
-                <div className="flex items-center gap-2 text-xs text-teal-100/90 pt-0.5 tabular-nums">
-                  <span>{patient.age}Y • {patient.gender}</span>
-                  {(patient as typeof patient & { bloodGroup?: string }).bloodGroup && (
-                    <>
-                      <span>•</span>
-                      <span className="flex items-center gap-1 font-bold text-amber-300">
-                        <Droplet className="w-3 h-3 fill-current" />
-                        <span>Blood: {(patient as typeof patient & { bloodGroup?: string }).bloodGroup}</span>
-                      </span>
-                    </>
+              {/* Right Scannable QR Zone */}
+              <div className="sm:w-[172px] shrink-0 bg-white rounded-[10px] p-3 flex flex-row sm:flex-col items-center justify-between sm:justify-center gap-3 text-center text-[#0F172A]">
+                <div className="w-24 h-24 sm:w-[132px] sm:h-[132px] border border-[#E2E8F0] rounded-[8px] flex items-center justify-center p-1.5 bg-white shrink-0">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt={`QR Pass ${passCode}`}
+                      className="w-full h-full object-contain"
+                      draggable={false}
+                    />
+                  ) : (
+                    <QrCode className="w-20 h-20 text-[#0F172A]" />
                   )}
                 </div>
-              </div>
-
-              {/* Patient Avatar placeholder */}
-              <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center font-black text-lg text-teal-300 shrink-0 shadow-inner">
-                {patient.name.charAt(0)}
-              </div>
-            </div>
-
-            {/* Dynamic QR Display */}
-            <div className="bg-white rounded-2xl p-4 flex flex-col items-center justify-center shadow-lg text-slate-900 space-y-2">
-              <div className="w-36 h-36 border-2 border-dashed border-teal-700/60 rounded-xl flex items-center justify-center p-1.5 relative bg-white">
-                {qrDataUrl ? (
-                  <img
-                    src={qrDataUrl}
-                    alt={`QR Pass ${patient.qrSessionId}`}
-                    className="w-32 h-32 object-contain"
-                    draggable={false}
-                  />
-                ) : (
-                  <QrCode className="w-32 h-32 text-slate-900" />
-                )}
-              </div>
-              <div className="text-center">
-                <div className="tabular-nums font-black text-sm text-slate-900 tracking-wider">
-                  {patient.qrSessionId || 'QC-DEMO'}
+                <div className="text-left sm:text-center min-w-0 flex-1 sm:flex-initial">
+                  <div className="tabular-nums font-bold text-sm text-[#0F172A] tracking-wide">
+                    {passCode}
+                  </div>
+                  <div className="text-[11px] text-[#64748B] leading-snug mt-0.5">
+                    Show at doctor desk, labs &amp; pharmacy
+                  </div>
                 </div>
-                <div className="text-[10px] text-slate-500 font-semibold">
-                  Scan at Doctor Desk, Diagnostic Labs & Chemists
-                </div>
-              </div>
-            </div>
-
-            {/* UHID & Emergency Strip */}
-            <div className="flex items-center justify-between text-xs pt-1 border-t border-white/10">
-              <div>
-                <span className="text-[9px] uppercase tracking-wider text-teal-300 block font-bold">UHID Number</span>
-                <span className="tabular-nums font-bold text-white text-xs">{patient.uhid}</span>
-              </div>
-              <div className="text-right">
-                <span className="text-[9px] uppercase tracking-wider text-teal-300 block font-bold">Registration</span>
-                <span className="tabular-nums font-bold text-white text-xs">{patient.registrationTime || 'Today'}</span>
               </div>
             </div>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="grid grid-cols-2 gap-2 text-xs">
+          {/* Actions */}
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={copyUhid}
-              className="py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[44px] px-3 rounded-[8px] border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[#047857]" /> : <Copy className="w-3.5 h-3.5 text-[#64748B]" />}
               <span>{copied ? 'UHID Copied' : 'Copy UHID'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => window.print()}
-              className="py-2.5 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              className="min-h-[44px] px-3 rounded-[8px] bg-[#087C80] hover:bg-[#066569] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Health Pass</span>
+              <span>Print Card</span>
             </button>
           </div>
-
-          <p className="text-[11px] text-slate-400 text-center leading-relaxed max-w-prose mx-auto">
-            This digital health pass is linked to your medical profile. Pharmacists and diagnostic centers scan this code for instant authorization without paper forms.
-          </p>
         </div>
       </div>
     </div>

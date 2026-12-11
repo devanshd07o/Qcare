@@ -9,6 +9,22 @@ function required(key: string): string {
   return value;
 }
 
+function parseOrigins(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function parseKeys(raw?: string): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((key) => key.trim())
+    .filter(Boolean);
+}
+
+const frontendUrlRaw = process.env['FRONTEND_URL'] ?? 'http://localhost:3000,http://localhost:5173';
+
 export const env = {
   PORT: parseInt(process.env['PORT'] ?? '4000', 10),
   NODE_ENV: process.env['NODE_ENV'] ?? 'development',
@@ -21,5 +37,7 @@ export const env = {
   JWT_ACCESS_EXPIRES_IN: process.env['JWT_ACCESS_EXPIRES_IN'] ?? '15m',
   JWT_REFRESH_EXPIRES_IN: process.env['JWT_REFRESH_EXPIRES_IN'] ?? '7d',
 
-  FRONTEND_URL: process.env['FRONTEND_URL'] ?? 'http://localhost:5173',
+  FRONTEND_URL: frontendUrlRaw,
+  FRONTEND_ORIGINS: parseOrigins(frontendUrlRaw),
+  GROQ_API_KEYS: parseKeys(process.env['GROQ_API_KEY']),
 } as const;

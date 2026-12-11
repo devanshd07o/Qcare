@@ -53,6 +53,13 @@ describe('Groq AI Service & Q-Bie Companion Engine', () => {
     expect(reply).toContain('Room G-215');
     expect(reply).toContain('Ground Floor');
 
+    const zeroQueueReply = await askQBieAI('Where should I go right now?', {
+      ...mockContext,
+      currentStop: { ...mockContext.currentStop!, patientsAhead: 0, estimatedWaitMinutes: 0 },
+    });
+    expect(zeroQueueReply).toContain('कोई कतार नहीं है');
+    expect(zeroQueueReply).not.toContain('0 मरीज आगे');
+
     global.fetch = originalFetch;
   });
 

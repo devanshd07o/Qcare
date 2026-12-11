@@ -1,20 +1,33 @@
 import React from 'react';
-import { 
-  MapPin, 
-  Clock, 
-  CheckCircle2, 
-  Zap, 
-  ArrowRight, 
-  Check, 
-  User, 
+import {
+  MapPin,
+  CheckCircle2,
+  Check,
   AlertCircle,
   FileText,
-  Printer
+  Compass,
+  Stethoscope,
+  Users,
+  Clock,
+  Sparkles,
 } from 'lucide-react';
-import { Patient, QueueRoutingPlan, RouteStep, QueueToken, Counter, Department, DiagnosticTest } from '../../types';
-import { formatWaitRange } from '../../engine/queueRouter';
-import { TRANSLATIONS } from '../../i18n/translations';
+import {
+  Patient,
+  QueueRoutingPlan,
+  RouteStep,
+  QueueToken,
+  Counter,
+  Department,
+  DiagnosticTest,
+} from '../../types';
+import {
+  calculateDepartmentCurrentWait,
+  calculateOptimalQueueRoute,
+  formatWaitRange,
+} from '../../engine/queueRouter';
 import { useHospitalStore } from '../../store/useHospitalStore';
+import { Badge, BadgeVariant } from '../ui/badge';
+import { ProgressBar, ProgressVariant } from '../ui/progress-bar';
 
 interface ClinicalBoardingPassProps {
   patient: Patient;
@@ -28,6 +41,7 @@ interface ClinicalBoardingPassProps {
   activeDept?: Department;
   waitingAheadCount: number;
   bloodLabWaitingCount?: number;
+  lastUpdatedLabel?: string;
   language?: 'en' | 'hi';
   tests?: DiagnosticTest[];
   departments?: Department[];
@@ -35,11 +49,53 @@ interface ClinicalBoardingPassProps {
   queueTokens?: QueueToken[];
   selectedManualTestId?: string | null;
   onSelectManualTest?: (testId: string | null) => void;
-  onViewReports?: () => void;
+  onViewReports?: (testId?: string) => void;
+  onOpenUploadReport?: (testId?: string, testName?: string) => void;
   onOpenRadar?: () => void;
-  onOpenSimulator?: () => void;
   onPrintSlip?: () => void;
   hideProfileStrip?: boolean;
+}
+
+function getQueueLoadMeta(
+  waitingCount: number,
+  isClosed: boolean,
+  hi: boolean
+): {
+  label: string;
+  badgeVariant: BadgeVariant;
+  progressVariant: ProgressVariant;
+  loadValue: number;
+} {
+  if (isClosed) {
+    return {
+      label: hi ? 'काउंटर बंद' : 'Closed',
+      badgeVariant: 'error',
+      progressVariant: 'warning',
+      loadValue: 100,
+    };
+  }
+  if (waitingCount === 0) {
+    return {
+      label: hi ? 'कोई भीड़ नहीं · तुरंत बारी' : 'No line · Immediate',
+      badgeVariant: 'success',
+      progressVariant: 'success',
+      loadValue: 8,
+    };
+  }
+  if (waitingCount <= 2) {
+    return {
+      label: hi ? 'हल्की कतार' : 'Short line',
+      badgeVariant: 'default',
+      progressVariant: 'default',
+      loadValue: Math.min(45, waitingCount * 18),
+    };
+  }
+  return {
+    label: hi ? 'व्यस्त कतार' : 'Busy queue',
+    badgeVariant: 'warning',
+    progressVariant: 'warning',
+    loadValue: Math.min(100, 35 + waitingCount * 12),
+  };
 }
 
 export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
@@ -50,9 +106,9 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
   calledToken,
   inProgressToken,
   allCompleted,
-  activeCounter,
   activeDept,
   waitingAheadCount,
+  lastUpdatedLabel,
   language = 'en',
   tests,
   departments,
@@ -61,703 +117,618 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
   selectedManualTestId,
   onSelectManualTest,
   onViewReports,
+  onOpenUploadReport,
   onOpenRadar,
-  onPrintSlip,
-  hideProfileStrip = false
 }) => {
-  const { markTestCompletedByPatient, clinicalReports, currentHospital } = useHospitalStore();
-  const t = TRANSLATIONS[language];
+  const { clinicalReports, currentHospital } = useHospitalStore();
+  const hi = language === 'hi';
+  const doctorName = patient.prescribedDoctorName || currentHospital.doctorName || (hi ? 'डॉक्टर' : 'Attending Doctor');
   const doctorRoom = patient.prescribedDoctorRoom || currentHospital.doctorRoom || 'Consultation Room';
-
   const isDischarged = patient.status === 'discharged' || patient.doctorReviewStatus === 'completed';
 
-  // Manual next test selection state
   const [internalManualTestId, setInternalManualTestId] = React.useState<string | null>(null);
   const activeManualTestId = selectedManualTestId !== undefined ? selectedManualTestId : internalManualTestId;
+
   const handleSelectManual = (testId: string | null) => {
-    if (onSelectManualTest) onSelectManualTest(testId);
-    setInternalManualTestId(testId);
+    if (onSelectManualTest) {
+      onSelectManualTest(testId);
+    } else {
+      setInternalManualTestId(testId);
+    }
   };
 
-  const isManualActive = !!activeManualTestId && !patient.completedTests.includes(activeManualTestId);
-  const manualSelectedStep = isManualActive
+  // Compute unconstrained fastest recommendation so we know when user manually chose a slower room
+  const autoFastestPlan = React.useMemo(() => {
+    if (!tests || !departments || !counters || !queueTokens) return null;
+    return calculateOptimalQueueRoute(
+      { ...patient, currentLockedDestinationTestId: undefined },
+      tests,
+      departments,
+      queueTokens,
+      counters
+    );
+  }, [patient, tests, departments, counters, queueTokens]);
+
+  const isLocalManualActive =
+    !!activeManualTestId && !patient.completedTests.includes(activeManualTestId);
+  const manualSelectedStep = isLocalManualActive
     ? routingPlan.smartRouteSteps.find(s => s.testId === activeManualTestId)
     : undefined;
 
   const effectiveStep = manualSelectedStep || upNextStep;
   const effectiveTest = tests?.find(t => t.id === effectiveStep?.testId);
-  const effectiveDept = departments?.find(d => d.id === (effectiveStep?.departmentId || effectiveTest?.departmentId)) || activeDept;
+  const effectiveDept =
+    departments?.find(d => d.id === (effectiveStep?.departmentId || effectiveTest?.departmentId)) || activeDept;
 
-  // Queue visibility metrics & calculation formula: (Patients Ahead × Avg Duration ÷ Active Machines)
-  const targetDeptTokens = queueTokens
-    ? queueTokens.filter(t => t.departmentId === effectiveDept?.id && t.status === 'waiting' && t.patientId !== patient.id)
-    : [];
-  const calculatedPatientsAhead = queueTokens ? targetDeptTokens.length : waitingAheadCount;
-  const avgDurationMinutes = effectiveTest?.averageDurationMinutes || effectiveStep?.estimatedDurationMinutes || 10;
-  const isDeptClosed = effectiveDept?.availabilityStatus === 'unavailable' || (effectiveDept?.activeMachines !== undefined && effectiveDept.activeMachines <= 0);
-  const activeMachines = isDeptClosed
-    ? 0
-    : Math.max(1, effectiveDept?.activeMachines ?? (counters?.filter(c => c.departmentId === effectiveDept?.id && c.status === 'active').length || 1));
-  const calculatedWaitMinutes = isDeptClosed
-    ? 90
-    : (calculatedPatientsAhead === 0 ? 0 : Math.max(1, Math.round((calculatedPatientsAhead * avgDurationMinutes) / Math.max(1, activeMachines))));
-  const effectiveWaitRange = isDeptClosed ? 'Lab Unavailable / Extended Delay' : formatWaitRange(calculatedWaitMinutes);
+  // True if current #1 room differs from the unconstrained shortest-queue recommendation
+  const isManualOverride = Boolean(
+    effectiveStep &&
+      !allCompleted &&
+      !isDischarged &&
+      (isLocalManualActive ||
+        (patient.currentLockedDestinationTestId &&
+          autoFastestPlan?.recommendedNextTestId &&
+          effectiveStep.testId !== autoFastestPlan.recommendedNextTestId))
+  );
 
-  // Check for unavailable labs in prescribed tests
+  // Unified live queue calculation straight from QCare's core router (single source of truth)
+  const effectiveWaitStats =
+    effectiveDept?.id && queueTokens && counters
+      ? calculateDepartmentCurrentWait(effectiveDept.id, queueTokens, counters, patient.id, departments)
+      : {
+          waitMinutes: waitingAheadCount === 0 ? 0 : waitingAheadCount * 6,
+          waitingCount: waitingAheadCount,
+          activeCountersCount: 1,
+          avgService: 6,
+          isClosed:
+            effectiveDept?.availabilityStatus === 'unavailable' ||
+            (effectiveDept?.activeMachines !== undefined && effectiveDept.activeMachines <= 0),
+        };
+
+  const calculatedPatientsAhead = effectiveWaitStats.waitingCount;
+  const isDeptClosed = effectiveWaitStats.isClosed;
+  const calculatedWaitMinutes = effectiveWaitStats.waitMinutes;
+  const effectiveWaitRange = isDeptClosed
+    ? hi
+      ? 'अस्थायी रूप से बंद'
+      : 'Closed right now'
+    : formatWaitRange(calculatedWaitMinutes);
+
   const unavailablePrescriptions = patient.prescribedTests
     .filter(tId => !patient.completedTests.includes(tId))
     .map(tId => {
       const test = tests?.find(t => t.id === tId);
       const dept = departments?.find(d => d.id === test?.departmentId);
-      const isUnavailable = dept?.availabilityStatus === 'unavailable' || (dept?.activeMachines !== undefined && dept.activeMachines <= 0);
+      const isUnavailable =
+        dept?.availabilityStatus === 'unavailable' ||
+        (dept?.activeMachines !== undefined && dept.activeMachines <= 0);
       return isUnavailable ? { test, dept } : null;
     })
     .filter(Boolean) as { test?: DiagnosticTest; dept?: Department }[];
 
-  // Determine Primary Destination Directive
-  let directiveBadge = t.upNext;
-  let directiveBadgeColor = 'bg-blue-600 text-white';
-  let directiveTitle = '';
-  let directiveSubtitle = '';
-  let targetRoom = '';
-  let targetLocation = '';
-  let waitMinutesText = '';
+  const remainingSteps = routingPlan.smartRouteSteps.filter(
+    s => !patient.completedTests.includes(s.testId)
+  );
+  const completedSteps = routingPlan.smartRouteSteps.filter(
+    s => patient.completedTests.includes(s.testId)
+  );
+  const extraPendingSteps = remainingSteps.filter(s => s.testId !== effectiveStep?.testId);
+
+  const activeTokenObj =
+    calledToken ||
+    inProgressToken ||
+    (effectiveStep ? queueTokens?.find(t => t.patientId === patient.id && t.testId === effectiveStep.testId) : undefined) ||
+    upNextToken;
+  const activeTokenNumber = isDischarged
+    ? `${patient.opdTokenNumber || 'OPD'}`
+    : activeTokenObj?.tokenNumber || patient.opdTokenNumber || 'OPD';
+
+  const patientReports = clinicalReports.filter(
+    r => r.patientId === patient.id || r.patientUhid.toUpperCase() === patient.uhid.toUpperCase()
+  );
+
+  // Format clear test label so no test name is ever confused for a person's name
+  const formatTestTitle = (name: string, testId?: string) => {
+    const code = tests?.find(t => t.id === testId)?.code;
+    const base = /test/i.test(name) ? name : `${name} Test`;
+    return code && !base.toUpperCase().includes(code.toUpperCase()) ? `${base} (${code})` : base;
+  };
+
+  // Hero Directive: Lead with the literal DOOR NUMBER / PLACE TO WALK, followed by clear purpose
+  let badgeLabel = hi ? 'अगला कदम · सुझाया गया' : 'NEXT STEP · RECOMMENDED';
+  let badgeToneClass = 'bg-[var(--accent-primary)] text-white';
+  let mainActionHeading = '';
+  let plainPurposeLine = '';
+  let floorLocationLine = '';
 
   if (isDischarged) {
-    directiveBadge = language === 'hi' ? 'परामर्श समाप्त • डिस्चार्ज' : 'Consultation Completed • Discharged';
-    directiveBadgeColor = 'bg-emerald-700 text-white';
-    directiveTitle = `${language === 'hi' ? 'अंतिम रिपोर्ट समीक्षा संपन्न:' : 'Care Summary: Finalized with'} ${patient.prescribedDoctorName}`;
-    directiveSubtitle = language === 'hi'
-      ? `आपकी सभी जांचें व रिपोर्ट समीक्षा पूरी हो चुकी हैं। ओपीडी टोकन #${patient.opdTokenNumber || 'OPD'} संपन्न हुआ।`
-      : `Your final consultation, test evaluations, and report review are complete. You are discharged. OPD Token #${patient.opdTokenNumber || 'OPD'} is marked completed.`;
-    targetRoom = doctorRoom;
-    targetLocation = language === 'hi' ? 'डिस्चार्ज' : 'Discharged / Completed';
-    waitMinutesText = language === 'hi' ? 'पूर्ण' : 'Completed';
+    badgeLabel = hi ? 'यात्रा पूर्ण' : 'VISIT COMPLETE';
+    badgeToneClass = 'bg-[var(--status-success)] text-white';
+    mainActionHeading = hi ? 'आज की सभी जांच व परामर्श पूर्ण' : 'All Checkups Completed';
+    plainPurposeLine = hi
+      ? `${doctorName} ने परामर्श पूरा कर दिया है।`
+      : `Doctor visit with ${doctorName} is finished. View Medicines & Reports in the menu.`;
+    floorLocationLine = `${currentHospital.shortName} · ${doctorRoom}`;
   } else if (calledToken) {
-    directiveBadge = language === 'hi' ? 'टोकन बुलाया गया • तुरंत जाएं' : 'Token Called • Proceed Now';
-    directiveBadgeColor = 'bg-amber-500 text-slate-900 animate-pulse';
-    directiveTitle = `${language === 'hi' ? 'यहां जाएं:' : 'Go to:'} ${activeCounter?.name || 'Testing Counter'} (${activeDept?.code || 'LAB'})`;
-    directiveSubtitle = language === 'hi'
-      ? `आपका टोकन #${calledToken.tokenNumber} बुलाया गया है। कृपया तुरंत अंदर जाएं।`
-      : `Your token #${calledToken.tokenNumber} is called. Please head inside now.`;
-    targetRoom = activeDept?.location.room || 'Assigned Room';
-    targetLocation = `${activeDept?.location.wing || ''}, ${activeDept?.location.floor || ''}`;
-    waitMinutesText = language === 'hi' ? 'बुलाया गया' : 'Called';
+    const room = activeDept?.location.room || 'Counter';
+    const testLabel = formatTestTitle(
+      calledToken.testName || effectiveStep?.testName || 'Diagnostic Test',
+      calledToken.testId
+    );
+    badgeLabel = hi ? 'आपकी बारी आ गई है' : 'YOUR TURN NOW';
+    badgeToneClass = 'bg-[var(--status-warning)] text-white';
+    mainActionHeading = hi ? `तुरंत ${room} में जाएं` : `Go Inside ${room} Now`;
+    plainPurposeLine = hi ? `जांच: ${testLabel}` : `For: ${testLabel}`;
+    floorLocationLine = [currentHospital.shortName, activeDept?.location.floor, activeDept?.location.wing, room]
+      .filter(Boolean)
+      .join(' · ');
   } else if (inProgressToken) {
-    directiveBadge = language === 'hi' ? 'जांच जारी है' : 'Test In Progress';
-    directiveBadgeColor = 'bg-blue-600 text-white';
-    directiveTitle = `${language === 'hi' ? 'वर्तमान में यहां:' : 'Currently at'} ${activeCounter?.name || 'Station'}`;
-    directiveSubtitle = language === 'hi'
-      ? 'आपकी जांच चल रही है। पूरा होते ही अगला कदम यहां दिखेगा।'
-      : 'Your test is in progress. Once complete, your next stop will appear here.';
-    targetRoom = activeDept?.location.room || 'Test Room';
-    targetLocation = `${activeDept?.location.wing || ''}, ${activeDept?.location.floor || ''}`;
-    waitMinutesText = language === 'hi' ? 'जारी' : 'In progress';
+    const room = activeDept?.location.room || 'Test Room';
+    const testLabel = formatTestTitle(inProgressToken.testName || effectiveStep?.testName || 'Test', inProgressToken.testId);
+    badgeLabel = hi ? 'जांच चल रही है' : 'TEST UNDERWAY';
+    badgeToneClass = 'bg-[var(--sidebar-bg)] text-white';
+    mainActionHeading = hi ? `${room} के अंदर जांच जारी` : `Currently Inside ${room}`;
+    plainPurposeLine = hi ? `जांच: ${testLabel}` : `For: ${testLabel}`;
+    floorLocationLine = [currentHospital.shortName, activeDept?.location.floor, activeDept?.location.wing, room]
+      .filter(Boolean)
+      .join(' · ');
   } else if (allCompleted) {
-    directiveBadge = language === 'hi' ? 'सभी जांचें पूर्ण • डॉक्टर के पास जाएं' : 'All Diagnostic Tests Completed';
-    directiveBadgeColor = 'bg-emerald-600 text-white';
-    directiveTitle = language === 'hi' ? 'सभी जांचें पूर्ण (All Diagnostic Tests Completed)' : 'All Diagnostic Tests Completed';
-    directiveSubtitle = language === 'hi'
-      ? `आपकी सभी जांचें पूरी हो चुकी हैं। Please return to your doctor / consultation area (${doctorRoom}).`
-      : `All Diagnostic Tests Completed. Please return to your doctor / consultation area (${doctorRoom}). All reports are verified and signed.`;
-    targetRoom = doctorRoom;
-    targetLocation = 'OPD Consulting';
-    waitMinutesText = language === 'hi' ? 'समीक्षा हेतु तैयार' : 'Ready for review';
+    badgeLabel = hi ? 'सभी जांचें पूरी · डॉक्टर से मिलें' : 'NEXT · SEE DOCTOR';
+    badgeToneClass = 'bg-[var(--status-success)] text-white';
+    mainActionHeading = hi ? `${doctorRoom} में वापस जाएं` : `Go to ${doctorRoom}`;
+    plainPurposeLine = hi
+      ? `सभी जांचें पूरी हो गई हैं — अब ${doctorName} से मिलें।`
+      : `Return to ${doctorName} with your completed reports`;
+    floorLocationLine = `${currentHospital.shortName} · ${doctorRoom}`;
   } else if (patient.prescribedTests.length === 0) {
-    directiveBadge = language === 'hi' ? 'कदम 1: डॉक्टर से मिलें' : 'Step 1: Consult Doctor';
-    directiveBadgeColor = 'bg-blue-600 text-white';
-    directiveTitle = `${patient.prescribedDoctorName} ${language === 'hi' ? 'से परामर्श' : 'Consultation'}`;
-    directiveSubtitle = `${doctorRoom} ${language === 'hi' ? 'में परामर्श के लिए जाएं (टोकन #' : 'for your OPD consultation (Token #'}${patient.opdTokenNumber || 'OPD'}).`;
-    targetRoom = doctorRoom;
-    targetLocation = 'OPD Floor';
-    waitMinutesText = language === 'hi' ? 'पंजीकृत' : 'Check-in Complete';
-  } else if (isManualActive && manualSelectedStep) {
-    directiveBadge = language === 'hi' ? 'मरीज द्वारा चुनी गई जांच' : 'Patient Selected Next';
-    directiveBadgeColor = 'bg-indigo-600 text-white';
-    directiveTitle = `${language === 'hi' ? 'यहां जाएं: ' : 'Go to: '} ${manualSelectedStep.location.room} (${manualSelectedStep.testName})`;
-    directiveSubtitle = language === 'hi'
-      ? 'आपने इस जांच को प्राथमिकता दी है। आप कभी भी AI अनुशंसित मार्ग पर रीसेट कर सकते हैं।'
-      : 'You have manually selected this destination. Click "Reset to AI Recommended" to restore the fastest AI route.';
-    targetRoom = manualSelectedStep.location.room;
-    targetLocation = `${manualSelectedStep.location.wing}, ${manualSelectedStep.location.floor}`;
-    waitMinutesText = `~${effectiveWaitRange} ${t.mins}`;
-  } else if (upNextStep) {
-    directiveBadge = language === 'hi' ? 'AI अनुशंसित (सर्वोत्तम)' : 'AI Recommended (Optimal)';
-    directiveBadgeColor = 'bg-blue-600 text-white';
-    directiveTitle = `${language === 'hi' ? 'यहां जाएं: ' : 'Go to: '} ${upNextStep.location.room} (${upNextStep.testName})`;
-    directiveSubtitle = upNextStep.reasonForSequence || (language === 'hi' ? 'कम से कम प्रतीक्षा समय के लिए इस जांच की सिफारिश की गई है।' : 'Optimal route assigned to minimize your overall wait time.');
-    targetRoom = upNextStep.location.room;
-    targetLocation = `${upNextStep.location.wing}, ${upNextStep.location.floor}`;
-    waitMinutesText = `~${effectiveWaitRange} ${t.mins}`;
+    badgeLabel = hi ? 'पहला कदम · डॉक्टर से मिलें' : 'NEXT · SEE DOCTOR';
+    badgeToneClass = 'bg-[var(--sidebar-bg)] text-white';
+    mainActionHeading = hi ? `${doctorRoom} में जाएं` : `Go to ${doctorRoom}`;
+    plainPurposeLine = hi
+      ? `${doctorName} से जांच व परामर्श के लिए मिलें।`
+      : `Meet ${doctorName} for consultation`;
+    floorLocationLine = `${currentHospital.shortName} · ${doctorRoom}`;
+  } else if (effectiveStep) {
+    const testLabel = formatTestTitle(effectiveStep.testName, effectiveStep.testId);
+    badgeLabel = isManualOverride
+      ? hi
+        ? 'चुना गया कमरा'
+        : 'SELECTED'
+      : hi
+        ? 'अगला कदम'
+        : 'NEXT STEP';
+    badgeToneClass = isManualOverride ? 'bg-[var(--sidebar-bg)] text-white' : 'bg-[var(--accent-primary)] text-white';
+    mainActionHeading = hi ? `${effectiveStep.location.room} में जाएं` : `Go to ${effectiveStep.location.room}`;
+    plainPurposeLine = hi ? `जांच: ${testLabel}` : `For: ${testLabel}`;
+    floorLocationLine = [
+      currentHospital.shortName,
+      effectiveStep.location.floor,
+      effectiveStep.location.wing,
+      effectiveStep.location.room,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   } else {
-    directiveBadge = 'Standby';
-    directiveBadgeColor = 'bg-slate-700 text-white';
-    directiveTitle = 'Waiting for Updates';
-    directiveSubtitle = 'Please check in with the reception or doctor.';
-    targetRoom = doctorRoom;
-    targetLocation = 'Hospital Floor';
-    waitMinutesText = 'Standby';
+    badgeLabel = 'STANDBY';
+    badgeToneClass = 'bg-[var(--text-secondary)] text-white';
+    mainActionHeading = 'Check at Reception Desk';
+    plainPurposeLine = `Consultation with ${doctorName}`;
+    floorLocationLine = currentHospital.shortName;
   }
 
-  const activeTokenNumber = isDischarged
-    ? `${patient.opdTokenNumber || 'OPD'} (Done)`
-    : calledToken?.tokenNumber || (allCompleted && patient.opdTokenNumber ? patient.opdTokenNumber : upNextToken?.tokenNumber) || (effectiveStep ? `${effectiveStep.testCode}-0${effectiveStep.stepNumber}` : patient.opdTokenNumber || 'OPD-REG');
+  const syncStamp = lastUpdatedLabel || routingPlan.calculatedAt || 'Live';
+  const heroQueueMeta = getQueueLoadMeta(calculatedPatientsAhead, Boolean(isDeptClosed), hi);
+  const showActiveQueueTelemetry =
+    Boolean(effectiveStep) && !allCompleted && !isDischarged && patient.prescribedTests.length > 0;
+
+  const peopleAheadSentence =
+    calculatedPatientsAhead === 0
+      ? hi
+        ? '0 मरीज कतार में'
+        : '0 patients in line'
+      : calculatedPatientsAhead === 1
+        ? hi
+          ? '1 मरीज कतार में'
+          : '1 patient in line'
+        : hi
+          ? `${calculatedPatientsAhead} मरीज कतार में`
+          : `${calculatedPatientsAhead} patients in line`;
+
+  const fastestOtherStep =
+    isManualOverride && autoFastestPlan?.recommendedNextTestId
+      ? routingPlan.smartRouteSteps.find(s => s.testId === autoFastestPlan.recommendedNextTestId)
+      : undefined;
 
   return (
-    <div className="space-y-6">
-      
-      {/* 1. Patient Profile Strip (suppressed when embedded under PatientView header to prevent duplication) */}
-      {!hideProfileStrip && (
-      <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center font-bold shrink-0">
-            <User className="w-5 h-5 text-teal-700" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-extrabold text-obsidian-900 tracking-tight truncate">
-                {patient.name}
-              </h2>
-              <span className="text-[11px] sm:text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 tabular-nums">
-                {patient.uhid}
-              </span>
-              <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full tabular-nums">
-                {patient.age}Y • {patient.gender}
-              </span>
-              {patient.doctorPriority && patient.doctorPriority !== 'normal' && (
-                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                  patient.doctorPriority === 'urgent' ? 'bg-coral-100 text-coral-700 border border-coral-200' : 'bg-amber-100 text-amber-800 border border-amber-200'
-                }`}>
-                  {patient.doctorPriority}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
-              Doctor: <strong className="text-slate-800 font-semibold">{patient.prescribedDoctorName}</strong> ({doctorRoom})
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between sm:justify-end gap-3 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
-          {onPrintSlip && (
-            <button
-              type="button"
-              onClick={onPrintSlip}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>{language === 'hi' ? 'पर्ची प्रिंट' : 'Print Slip'}</span>
-            </button>
-          )}
-
-          <div className="text-right">
-            <span className="text-[9px] sm:text-[10px] text-slate-400 font-bold uppercase block">{t.token}</span>
-            <span className="text-sm sm:text-base font-extrabold text-slate-900 bg-slate-100 px-3 py-1 rounded-xl border border-slate-200 inline-block tabular-nums">
-              {activeTokenNumber}
-            </span>
-          </div>
-        </div>
-      </div>
-      )}
-
-      {/* Urgent Doctor Priority Alert Banner */}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Urgent Priority Banner */}
       {patient.doctorPriority === 'urgent' && (
-        <div className="p-4 rounded-3xl bg-rose-50 border-2 border-rose-300 text-rose-950 flex items-start gap-3.5 shadow-sm animate-pulse">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <h4 className="font-black text-xs text-rose-900 uppercase tracking-wide">
-              🚨 URGENT CLINICAL PRIORITY: Follow hospital emergency protocol.
-            </h4>
-            <p className="text-xs text-rose-800 mt-0.5 font-medium">
-              Attending doctor has requested urgent clinical priority for your evaluation. Follow hospital emergency protocol. All diagnostic counters and triage queues will fast-track your token.
-            </p>
+        <div className="p-4 rounded-[10px] bg-[var(--danger-bg)] border border-[var(--danger-border)]/30 text-[var(--danger)] flex items-start gap-3 text-xs leading-[1.5]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="max-w-prose">
+            <strong>{hi ? 'प्राथमिकता जांच:' : 'Priority Visit:'}</strong>{' '}
+            {hi
+              ? 'काउंटर पर आपको सामान्य कतार से पहले बुलाया जाएगा।'
+              : 'Diagnostic counters will call you ahead of regular wait queues.'}
           </div>
         </div>
       )}
 
-      {/* Temporarily Unavailable Lab Alert Banner */}
+      {/* Closed Counter Warning */}
       {unavailablePrescriptions.length > 0 && (
-        <div className="p-4 rounded-3xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex items-start gap-3.5 shadow-sm">
-          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <h4 className="font-black text-xs text-amber-900 uppercase tracking-wide">
-              ⚠️ {unavailablePrescriptions.map(u => u?.dept?.name || u?.test?.name).join(', ')} temporarily unavailable.
-            </h4>
-            <p className="text-xs text-amber-800 mt-0.5 font-medium">
-              {unavailablePrescriptions.map(u => `${u?.dept?.name || 'Lab'} temporarily unavailable. Recommended route has been updated.`).join(' ')}
-            </p>
+        <div className="p-4 rounded-[10px] bg-[var(--status-warning-bg)] border border-[var(--status-warning-border)] text-[var(--status-warning)] flex items-start gap-3 text-xs leading-[1.5]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="max-w-prose">
+            <strong>{unavailablePrescriptions.map(u => u.dept?.name || u.test?.name).join(', ')}</strong>{' '}
+            {hi
+              ? 'अभी बंद है। हमने आपका अगला कमरा अपने आप बदल दिया है।'
+              : 'is currently closed. We updated your next room automatically.'}
           </div>
         </div>
       )}
 
-      {/* 2. Primary Direction Hero Card (User Rule 4: Next Step Guidance) */}
-      <div className="bg-gradient-to-br from-white via-slate-50/80 to-teal-50/30 rounded-2xl sm:rounded-3xl border-2 border-teal-500/30 shadow-md p-4 sm:p-6 lg:p-8 space-y-4 sm:space-y-5 relative overflow-hidden">
-        
-        {/* Animated Direction Indicator (Rule 4) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide qcare-pill-3d-solid ${directiveBadgeColor}`}>
-              <Zap className="w-3.5 h-3.5 fill-current" />
-              <span>{directiveBadge}</span>
+      {/* 1. HERO ACTION CARD: Room First + Live Queue Telemetry + Recommendation Reason */}
+      <section
+        aria-label="Current destination and live queue status"
+        className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] border-l-4 border-l-[var(--accent-primary)] shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 sm:p-6 space-y-3 sm:space-y-4"
+      >
+        {/* Top Metadata Row: Fits cleanly on ONE single horizontal line on 320px–1440px screens */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-[6px] text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.04em] leading-[1.2] whitespace-nowrap shrink-0 ${badgeToneClass}`}
+            >
+              {badgeLabel}
             </span>
-
-            {hideProfileStrip && (
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200 tabular-nums">
-                {t.token} {activeTokenNumber}
-              </span>
-            )}
-
-            {/* If patient manually selected a test, offer 1-click Reset to AI Recommended */}
-            {isManualActive && (
-              <button
-                type="button"
-                onClick={() => handleSelectManual(null)}
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full text-xs font-bold bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 transition-all shadow-2xs active:scale-95 cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5 text-teal-600" />
-                <span>⚡ Reset to AI Recommended</span>
-              </button>
-            )}
-
-            {/* Pulsing Animated Arrow */}
-            <div className="flex items-center text-teal-700 font-extrabold text-xs animate-pulse gap-1">
-              <span>{t.nextStep}</span>
-              <ArrowRight className="w-4 h-4 animate-bounce" />
-            </div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] tabular-nums whitespace-nowrap min-w-0 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] shrink-0" />
+              <span className="min-[360px]:hidden">{syncStamp}</span>
+              <span className="hidden min-[360px]:inline sm:hidden">{hi ? syncStamp : `Live · ${syncStamp}`}</span>
+              <span className="hidden sm:inline">{hi ? `लाइव · ${syncStamp}` : `Live · Updated ${syncStamp}`}</span>
+            </span>
           </div>
 
-          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 flex items-center gap-1 tabular-nums">
-            <Clock className="w-3.5 h-3.5" />
-            <span>Check-in: {patient.registrationTime}</span>
+          <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-[6px] text-[11px] sm:text-xs font-semibold bg-[var(--bg-surface-subtle)] text-[var(--sidebar-bg)] border border-[var(--border-subtle)] tabular-nums whitespace-nowrap shrink-0">
+            <span className="hidden min-[360px]:inline">Token </span>#{activeTokenNumber}
           </span>
         </div>
 
-        <div>
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-obsidian-950 tracking-tight leading-snug text-balance">
-            {directiveTitle}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1 font-medium leading-relaxed max-w-prose">
-            {directiveSubtitle}
+        {/* Crystal-Clear Door Directive */}
+        <div className="space-y-1">
+          <h2 className="text-[22px] sm:text-[26px] font-bold text-[var(--text-primary)] tracking-[-0.02em] leading-[1.2] text-balance">
+            {mainActionHeading}
+          </h2>
+          <p className="text-[14px] sm:text-[15px] font-semibold text-[var(--accent-primary)] leading-[1.4]">
+            {plainPurposeLine}
           </p>
         </div>
 
-        {/* Location & Room Pill */}
-        <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
-              <MapPin className="w-5 h-5 text-teal-600" />
-            </div>
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                {t.floor} & {t.room}
-              </div>
-              <div className="text-base sm:text-lg font-black text-obsidian-900">
-                {targetRoom}
-              </div>
-              <div className="text-xs text-slate-500">
-                {targetLocation}
-              </div>
-            </div>
+        {/* Location + Live Queue Radar Box (Flat Inset — Zero Card-in-Card Shadow Slop) */}
+        <div className="rounded-[8px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] p-4 space-y-3">
+          <div className="flex items-start gap-2.5 text-xs sm:text-[13px] text-[var(--text-primary)]">
+            <MapPin className="w-4 h-4 text-[var(--accent-primary)] shrink-0 mt-0.5" strokeWidth={1.75} />
+            <span className="font-medium leading-[1.45]">{floorLocationLine}</span>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
-            <div>
-              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase block">{t.estimatedWait}</span>
-              <span className="text-base sm:text-lg font-extrabold text-teal-900 tabular-nums">
-                {waitMinutesText}
-              </span>
-              {effectiveStep && !allCompleted && !isDischarged && (
-                <span className="text-[10px] text-teal-700 block font-bold mt-0.5 tabular-nums">
-                  ({calculatedPatientsAhead} ahead • ~{avgDurationMinutes}m/test)
-                </span>
-              )}
-            </div>
-            {effectiveStep && !allCompleted && (
-              <>
-                <div className="h-7 w-px bg-slate-200" />
-                <div>
-                  <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase block">
-                    {language === 'hi' ? 'आगे मरीज' : 'Ahead in line'}
-                  </span>
-                  <span className="text-base sm:text-lg font-extrabold text-obsidian-900 tabular-nums">
-                    {calculatedPatientsAhead} <span className="text-xs font-normal text-slate-500">{language === 'hi' ? 'मरीज' : 'people'}</span>
+          {showActiveQueueTelemetry && effectiveStep ? (
+            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{hi ? 'अभी लाइन में मरीज' : 'Waiting ahead in line'}</span>
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[15px] font-bold text-[var(--text-primary)] tabular-nums">
+                      {peopleAheadSentence}
+                    </span>
+                    <Badge variant={heroQueueMeta.badgeVariant}>{heroQueueMeta.label}</Badge>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{hi ? 'अनुमानित समय' : 'Estimated wait'}</span>
+                  </div>
+                  <div className="text-[15px] font-bold text-[var(--text-primary)] tabular-nums">
+                    {calledToken
+                      ? hi
+                        ? 'अभी अंदर जाएं'
+                        : 'Enter room immediately'
+                      : inProgressToken
+                        ? hi
+                          ? 'जांच जारी'
+                          : 'Test in progress'
+                        : effectiveWaitRange}
+                  </div>
+                </div>
+              </div>
+
+              <ProgressBar
+                value={heroQueueMeta.loadValue}
+                variant={heroQueueMeta.progressVariant}
+                aria-label="Live queue crowd meter"
+              />
+
+              <div className="flex items-start justify-between gap-3 flex-wrap text-xs text-[var(--text-secondary)] leading-[1.5]">
+                <div className="flex items-start gap-1.5 max-w-prose">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="font-semibold text-[var(--text-primary)]">
+                      {isManualOverride
+                        ? hi
+                          ? 'आपकी पसंद:'
+                          : 'Your choice:'
+                        : hi
+                          ? 'यह लैब पहले क्यों:'
+                          : 'Why recommended first:'}
+                    </strong>{' '}
+                    {isManualOverride
+                      ? fastestOtherStep
+                        ? hi
+                          ? `${fastestOtherStep.testName} में अभी और कम इंतजार है, लेकिन आपने यह कमरा चुना है।`
+                          : `You chose this lab manually (${fastestOtherStep.testName} currently has a shorter wait).`
+                        : hi
+                          ? 'आपने यह कमरा मैन्युअल चुना है।'
+                          : 'You manually switched to this room.'
+                      : effectiveStep.reasonForSequence || routingPlan.recommendationReason}
                   </span>
                 </div>
-              </>
-            )}
-          </div>
-        </div>
 
-        {/* Symptoms / Registered Complaints Banner */}
-        <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-50/80 border border-amber-200 text-amber-950 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <div className="text-xs">
-            <span className="font-bold text-amber-900 block">{language === 'hi' ? 'लक्षण:' : 'Registered Symptoms:'}</span>
-            <span className="font-medium text-slate-800">
-              "{patient.currentIllness || patient.symptoms || 'General Checkup'}"
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Step-by-Step Journey */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-              {language === 'hi' ? 'जांच अनुक्रम' : 'Your Diagnostic Route'}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {language === 'hi'
-                ? 'न्यूनतम प्रतीक्षा समय के लिए इस क्रम का पालन करें।'
-                : 'Follow each step in order for the fastest hospital visit.'}
-            </p>
-          </div>
-
-          {patient.prescribedTests.length > 0 && (
-            <span className="text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
-              {patient.completedTests.length} of {patient.prescribedTests.length} {t.completed}
-            </span>
+                {isManualOverride && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectManual(null)}
+                    className="min-h-[36px] px-3 py-1 rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary)] shrink-0 transition-colors duration-150 cursor-pointer"
+                  >
+                    {hi ? 'सबसे खाली लैब चुनें' : 'Use fastest room instead'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="pt-2.5 border-t border-[var(--border-subtle)] text-xs sm:text-[13px] font-medium text-[var(--text-secondary)] leading-[1.5]">
+              {isDischarged
+                ? hi
+                  ? 'पूर्ण — रिपोर्ट और दवाइयाँ मेनू में उपलब्ध हैं।'
+                  : 'Visit complete — view Medicines & Lab Reports in the menu.'
+                : allCompleted
+                  ? hi
+                    ? 'आपकी सभी रिपोर्ट तैयार हैं। अब डॉक्टर से मिलें।'
+                    : 'All test reports ready for doctor review.'
+                  : hi
+                    ? `टोकन #${patient.opdTokenNumber || 'OPD'} · परामर्श कक्ष के पास प्रतीक्षा करें।`
+                    : `Wait near ${doctorRoom} with your Token #${patient.opdTokenNumber || 'OPD'}.`}
+            </div>
           )}
         </div>
 
-        {/* Real-time Report Ready Notification Banner */}
-        {patient.completedTests.length > 0 && (
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
-                ✓
-              </div>
-              <div>
-                <div className="font-bold text-xs text-emerald-950">
-                  {patient.completedTests.length} of {patient.prescribedTests.length} Tests Completed & Verified!
-                </div>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
-                  Lab reports with clinical metrics have been generated and signed.
-                </p>
-              </div>
-            </div>
-
-            {onViewReports && (
-              <button
-                onClick={onViewReports}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>View Reports</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Case B: Prescribed Investigations Active (Responsive Vertical on Mobile / Horizontal on Desktop) */}
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 lg:gap-3 lg:overflow-x-auto p-1 py-2">
-          {routingPlan.smartRouteSteps.map((step, idx) => {
-            const isDone = patient.completedTests.includes(step.testId);
-            const isManualTarget = isManualActive && activeManualTestId === step.testId;
-            const isAiTarget = !isDone && !isManualActive && (step.testId === upNextStep?.testId);
-            const isCurrent = isManualTarget || isAiTarget;
-
-            const stepDept = departments?.find(d => d.id === step.departmentId);
-            const isStepUnavailable = stepDept?.availabilityStatus === 'unavailable' || (stepDept?.activeMachines !== undefined && stepDept.activeMachines <= 0);
-
-            return (
-              <React.Fragment key={step.testId}>
-                <div
-                  onClick={() => {
-                    if (isDone) {
-                      if (onViewReports) onViewReports();
-                    } else {
-                      handleSelectManual(activeManualTestId === step.testId ? null : step.testId);
-                    }
-                  }}
-                  className={`min-w-0 w-full lg:w-auto lg:min-w-[240px] lg:flex-1 p-3.5 sm:p-4 rounded-2xl border transition-all duration-200 flex flex-col justify-between active:scale-[0.99] ${
-                    isDone
-                      ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950 shadow-2xs hover:border-emerald-400 cursor-pointer'
-                      : isCurrent
-                      ? 'bg-gradient-to-b from-teal-50/90 via-white to-teal-50/40 border-teal-600 ring-2 ring-teal-500/50 text-slate-900 shadow-md cursor-pointer'
-                      : isStepUnavailable
-                      ? 'bg-amber-50/40 border-amber-300 text-slate-600 cursor-not-allowed opacity-80'
-                      : 'bg-white border-slate-200 text-slate-700 hover:border-teal-300 hover:shadow-xs cursor-pointer'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
-                        Step {idx + 1}
-                      </span>
-                      {isDone ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-white shadow-2xs shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                          <span>Done</span>
-                        </span>
-                      ) : isManualTarget ? (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white shadow-2xs shrink-0">
-                          🎯 Selected
-                        </span>
-                      ) : isAiTarget ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-teal-600 text-white shadow-xs shrink-0 animate-pulse">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-                          <span>GO HERE NEXT</span>
-                        </span>
-                      ) : isStepUnavailable ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                          Unavailable
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-semibold text-slate-400 shrink-0">
-                          Pending
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="font-extrabold text-sm text-obsidian-900 leading-snug">
-                      {step.testName}
-                    </div>
-                    <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{step.location.room.split('(')[0]}</span>
-                    </div>
-                    {isCurrent && !isDone && (
-                      <div className="mt-2.5 flex items-center justify-between text-[11px] font-bold text-teal-900 bg-teal-100/90 px-3 py-2 rounded-xl border border-teal-200 shadow-2xs">
-                        <span className="flex items-center gap-1.5 truncate">
-                          <span className="w-2 h-2 rounded-full bg-teal-600 animate-ping shrink-0" />
-                          <span className="truncate">Walk to {step.location.room.split('(')[0]}</span>
-                        </span>
-                        <ArrowRight className="w-3.5 h-3.5 text-teal-700 animate-bounce shrink-0 ml-1" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold gap-2">
-                      {isDone ? (
-                        <>
-                          <span className="text-emerald-700 flex items-center gap-1">
-                            ✓ Verified
-                          </span>
-                          {onViewReports && (
-                            <span className="text-teal-700 hover:text-teal-900 underline font-bold">
-                              Report ➔
-                            </span>
-                          )}
-                        </>
-                      ) : isStepUnavailable ? (
-                        <span className="text-amber-700 font-bold">
-                          Temporarily Unavailable
-                        </span>
-                      ) : (
-                        <>
-                          <span className={`truncate ${isCurrent ? 'text-teal-800 font-extrabold' : 'text-slate-500'}`}>
-                            {isManualTarget ? 'Destination ➔' : isAiTarget ? 'Up Next ➔' : 'Estimated Wait'}
-                          </span>
-                          <span className="text-obsidian-900 bg-slate-100 px-2 py-0.5 rounded-md font-bold tabular-nums shrink-0">
-                            ~{formatWaitRange(step.estimatedWaitMinutes)}
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Patient Self-Complete Option */}
-                    {!isDone && !isStepUnavailable && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          markTestCompletedByPatient(patient.id, step.testId);
-                        }}
-                        className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-200 hover:border-emerald-300 transition-colors active:scale-98 cursor-pointer"
-                        title="Mark complete if you already have this report"
-                      >
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Have report? Mark done</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Flow connector between steps */}
-                {idx < routingPlan.smartRouteSteps.length - 1 && (
-                  <>
-                    <div className="lg:hidden flex justify-center py-0.5 text-teal-600">
-                      <ArrowRight className="w-4 h-4 rotate-90" />
-                    </div>
-                    <div className="hidden lg:flex items-center justify-center text-slate-300 px-0.5">
-                      <ArrowRight className="w-4 h-4" />
-                    </div>
-                  </>
-                )}
-              </React.Fragment>
-            );
-          })}
-
-          {/* Final Return to Doctor Step Connector */}
-          <div className="lg:hidden flex justify-center py-0.5 text-teal-600">
-            <ArrowRight className="w-4 h-4 rotate-90" />
-          </div>
-          <div className="hidden lg:flex items-center justify-center text-slate-300 px-0.5">
-            <ArrowRight className="w-4 h-4" />
-          </div>
-
-          <div
-            className={`min-w-0 w-full lg:w-auto lg:min-w-[220px] lg:flex-1 p-3.5 sm:p-4 rounded-2xl border transition-all duration-300 flex flex-col justify-between ${
-              isDischarged
-                ? 'bg-slate-50 border-emerald-300 text-slate-800 shadow-2xs'
-                : allCompleted
-                ? 'bg-gradient-to-br from-emerald-50 to-white border-emerald-500 ring-4 ring-emerald-500/30 text-emerald-950 shadow-lg scale-[1.01] animate-pulse'
-                : 'bg-white border-slate-200 text-slate-500 opacity-80'
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1 mb-1.5">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                  Step {routingPlan.smartRouteSteps.length + 1}
-                </span>
-                {isDischarged ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shadow-2xs">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                    <span>Completed</span>
-                  </span>
-                ) : allCompleted ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shadow-2xs animate-pulse">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                    <span>Reports Ready</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    <Clock className="w-3 h-3" />
-                    <span>Awaiting Labs</span>
-                  </span>
-                )}
-              </div>
-
-              <div>
-                <div className="font-extrabold text-sm text-obsidian-900 leading-snug">
-                  Final Consultation with {patient.prescribedDoctorName} ({doctorRoom})
-                </div>
-                <div className="text-xs font-bold text-teal-700 mt-1 tabular-nums">
-                  OPD Token #{patient.opdTokenNumber || 'OPD'}
-                </div>
-                {allCompleted && (
-                  <div className="text-[11px] font-bold text-emerald-800 mt-2 bg-emerald-100/90 px-2.5 py-1 rounded-xl border border-emerald-200">
-                    Please return to your doctor / consultation area.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-bold">
-              {isDischarged ? (
-                <span className="text-emerald-700 flex items-center gap-1">
-                  ✓ Consultation Finished & Discharged
-                </span>
-              ) : allCompleted ? (
-                <span className="text-emerald-700 font-black flex items-center gap-1">
-                  Doctor Ready for Review ➔
-                </span>
-              ) : (
-                <span className="text-slate-500">
-                  Awaiting Reports / Ready When Done
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Dedicated Visible Completed Diagnostics & Reports Section (User Request) */}
-        {patient.completedTests.length > 0 && (
-          <div className="pt-4 border-t border-slate-100 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                  Verified Diagnostic Records ({patient.completedTests.length} of {patient.prescribedTests.length})
-                </h4>
-              </div>
-              {onViewReports && (
-                <button
-                  type="button"
-                  onClick={onViewReports}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800 underline flex items-center gap-1 cursor-pointer"
-                >
-                  <span>View All Reports</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {patient.completedTests.map(tId => {
-                const testObj = tests?.find(t => t.id === tId);
-                const reportObj = clinicalReports?.find(r => r.patientId === patient.id && r.testId === tId);
-                const isPrior = reportObj?.technicianName.includes('Prior');
-
-                return (
-                  <div
-                    key={tId}
-                    className="p-3 rounded-2xl bg-slate-50 border border-slate-200/90 flex flex-col justify-between gap-2 shadow-2xs"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="text-[10px] font-bold text-slate-500 truncate max-w-[120px]">
-                          {testObj?.code || 'LAB'}
-                        </span>
-                        <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                          isPrior 
-                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' 
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}>
-                          {isPrior ? '📋 Prior Report Verified' : '✓ Lab Verified'}
-                        </span>
-                      </div>
-                      <div className="font-bold text-xs text-slate-900 truncate">
-                        {testObj?.name || 'Diagnostic Investigation'}
-                      </div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">
-                        {reportObj?.timestamp || 'Today'}
-                      </div>
-                    </div>
-
-                    {onViewReports && (
-                      <button
-                        type="button"
-                        onClick={onViewReports}
-                        className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 self-start pt-1 cursor-pointer"
-                      >
-                        <FileText className="w-3 h-3" />
-                        <span>Inspect Findings ➔</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-3 border-t border-slate-100">
+        {/* Ergonomic Actions Row (>=44px mobile touch targets) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
           {onOpenRadar && (
             <button
+              type="button"
               onClick={onOpenRadar}
-              className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-2xs active:scale-98 cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-[8px] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer"
             >
-              <span>{language === 'hi' ? 'अस्पताल नक्शा देखें' : 'View Hospital Map'}</span>
+              <Compass className="w-4 h-4" strokeWidth={1.75} />
+              <span>{hi ? 'मैप पर कमरा देखें' : 'Show on Hospital Map'}</span>
             </button>
           )}
 
-          {allCompleted && onViewReports && (
+          {effectiveStep && !allCompleted && !isDischarged && onOpenUploadReport && (
             <button
-              onClick={onViewReports}
-              className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-md active:scale-98 cursor-pointer"
+              type="button"
+              onClick={() => onOpenUploadReport(effectiveStep.testId, effectiveStep.testName)}
+              className="min-h-[44px] px-3 py-2 rounded-[8px] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-primary)] underline underline-offset-4 transition-colors duration-150 cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{language === 'hi' ? 'रिपोर्ट देखें ➔' : 'View Reports ➔'}</span>
+              {hi ? 'बाहर से रिपोर्ट है? यहाँ डालें' : 'Already have this report? Upload'}
             </button>
           )}
         </div>
-      </div>
+      </section>
+
+      {/* 2. ALL LABS LIVE QUEUE & CHECKLIST (Patient compares waiting count at EVERY prescribed lab) */}
+      {(routingPlan.smartRouteSteps.length > 0 || !isDischarged) && (
+        <section
+          aria-label="Live queue status across all prescribed labs"
+          className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden"
+        >
+          <div className="px-4 sm:px-5 py-3.5 bg-[var(--bg-surface-subtle)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)] leading-[1.3]">
+                {hi ? 'सभी लैब की लाइव कतार और आपके कदम' : 'All Labs Live Queue & Your Steps'}
+              </h3>
+              {remainingSteps.length > 1 && (
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-[1.4]">
+                  {hi
+                    ? 'कम भीड़ वाली लैब सबसे ऊपर रखी गई है — आप चाहें तो दूसरी लैब चुन सकते हैं।'
+                    : 'Ordered by shortest live queue & prep rules — switch any pending room below.'}
+                </p>
+              )}
+            </div>
+            {routingPlan.smartRouteSteps.length > 0 && (
+              <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+                {completedSteps.length} of {routingPlan.smartRouteSteps.length} {hi ? 'पूर्ण' : 'tests done'}
+              </span>
+            )}
+          </div>
+
+          <div className="divide-y divide-[var(--border-subtle)]">
+            {/* Step 1: Active Destination */}
+            {effectiveStep && !allCompleted && !isDischarged && (
+              <div className="p-4 sm:px-5 bg-[var(--accent-subtle)]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                    1
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-[var(--text-primary)] leading-[1.35]">
+                        {formatTestTitle(effectiveStep.testName, effectiveStep.testId)}
+                      </span>
+                      <Badge variant={heroQueueMeta.badgeVariant} className="tabular-nums">
+                        {calculatedPatientsAhead === 0
+                          ? hi
+                            ? '0 कतार में'
+                            : '0 waiting'
+                          : hi
+                            ? `${calculatedPatientsAhead} कतार में`
+                            : `${calculatedPatientsAhead} waiting`}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] tabular-nums leading-[1.4]">
+                      {effectiveStep.location.room} · {effectiveStep.location.floor} · Token #{activeTokenNumber} ·{' '}
+                      <span className="font-medium text-[var(--text-primary)]">{effectiveWaitRange}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <span className="self-start sm:self-center px-2.5 py-1 rounded-[6px] text-[11px] font-semibold bg-[var(--accent-primary)] text-white shrink-0">
+                  {isManualOverride ? (hi ? 'चुना गया' : 'Selected') : hi ? 'अभी जाएं' : 'Go now'}
+                </span>
+              </div>
+            )}
+
+            {/* Extra Pending Labs — Every Room Shows Exact Waiting Patient Count & Wait Estimate */}
+            {extraPendingSteps.map((step, idx) => {
+              const tok = queueTokens?.find(
+                t => t.patientId === patient.id && t.testId === step.testId && t.status !== 'cancelled'
+              );
+              const stepWaitStats =
+                queueTokens && counters
+                  ? calculateDepartmentCurrentWait(step.departmentId, queueTokens, counters, patient.id, departments)
+                  : {
+                      waitMinutes: step.estimatedWaitMinutes,
+                      waitingCount: 0,
+                      activeCountersCount: 1,
+                      avgService: 6,
+                      isClosed: false,
+                    };
+              const stepQueueMeta = getQueueLoadMeta(stepWaitStats.waitingCount, stepWaitStats.isClosed, hi);
+              const stepWaitText = stepWaitStats.isClosed
+                ? hi
+                  ? 'बंद'
+                  : 'Closed'
+                : formatWaitRange(stepWaitStats.waitMinutes);
+
+              return (
+                <div
+                  key={step.testId}
+                  className="p-4 sm:px-5 bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <span className="w-6 h-6 rounded-full bg-[var(--bg-surface-subtle)] border border-[var(--border-input)] text-[var(--text-secondary)] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                      {idx + 2}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-sm text-[var(--text-primary)] leading-[1.35]">
+                          {formatTestTitle(step.testName, step.testId)}
+                        </span>
+                        <Badge variant={stepQueueMeta.badgeVariant} className="tabular-nums">
+                          {stepWaitStats.waitingCount === 0
+                            ? hi
+                              ? '0 कतार में'
+                              : '0 waiting'
+                            : hi
+                              ? `${stepWaitStats.waitingCount} कतार में`
+                              : `${stepWaitStats.waitingCount} waiting`}
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)] tabular-nums leading-[1.4]">
+                        {step.location.room} · {step.location.floor}
+                        {tok?.tokenNumber ? ` · Token #${tok.tokenNumber}` : ''} · {stepWaitText}
+                      </div>
+                      <div className="max-w-[240px]">
+                        <ProgressBar value={stepQueueMeta.loadValue} variant={stepQueueMeta.progressVariant} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectManual(step.testId)}
+                    className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-[8px] border border-[var(--border-default)] hover:border-[var(--accent-primary)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] shrink-0 self-start sm:self-center transition-colors duration-150 cursor-pointer"
+                  >
+                    {hi ? 'पहले यहाँ जाएं' : 'Go here next'}
+                  </button>
+                </div>
+              );
+            })}
+
+            {/* Final Step: Doctor Review */}
+            {!isDischarged && (
+              <div className="p-4 sm:px-5 bg-[var(--bg-surface)] flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      allCompleted
+                        ? 'bg-[var(--status-success)] text-white'
+                        : 'bg-[var(--bg-surface-subtle)] border border-[var(--border-input)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Stethoscope className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-[var(--text-primary)] truncate">
+                      {hi ? `${doctorName} से मिलें` : `See ${doctorName}`}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] truncate">
+                      {doctorRoom} · {allCompleted ? (hi ? 'रिपोर्ट तैयार' : 'Ready now') : hi ? 'जांच के बाद' : 'After tests finish'}
+                    </div>
+                  </div>
+                </div>
+                <Badge variant={allCompleted ? 'success' : 'neutral'}>
+                  {allCompleted ? (hi ? 'तैयार' : 'Ready') : hi ? 'अंतिम' : 'Last'}
+                </Badge>
+              </div>
+            )}
+
+            {/* Completed Steps Quietly at Bottom */}
+            {completedSteps.map(step => {
+              const hasReport = patientReports.some(r => r.testId === step.testId);
+              return (
+                <div
+                  key={step.testId}
+                  className="p-4 sm:px-5 bg-[var(--bg-surface-subtle)]/70 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-6 h-6 rounded-full bg-[var(--status-success-bg)] border border-[var(--status-success-border)] text-[var(--status-success)] flex items-center justify-center shrink-0">
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.25} />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-medium text-sm text-[var(--text-secondary)] truncate">
+                        {formatTestTitle(step.testName, step.testId)}
+                      </div>
+                      <div className="text-xs text-[var(--text-secondary)] truncate">
+                        {hi ? 'पूर्ण' : 'Completed'} · {step.location.room}
+                      </div>
+                    </div>
+                  </div>
+
+                  {hasReport && onViewReports ? (
+                    <button
+                      type="button"
+                      onClick={() => onViewReports(step.testId)}
+                      className="min-h-[36px] px-3 py-1 rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-xs font-semibold text-[var(--accent-primary)] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-150 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>{hi ? 'रिपोर्ट' : 'Report'}</span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-success)] shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{hi ? 'पूर्ण' : 'Done'}</span>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

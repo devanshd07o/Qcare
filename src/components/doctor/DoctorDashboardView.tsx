@@ -173,7 +173,7 @@ export const DoctorDashboardView: React.FC<DoctorDashboardViewProps> = ({
       .filter(Boolean)
       .join(' · ');
 
-    if (unreadReportPatientIds.has(pat.id) || pat.doctorReviewStatus === 'reports_ready') {
+    if (pat.doctorReviewStatus === 'reports_ready') {
       const reportEntry = incomingReportEntries.find(e => e.patientId === pat.id);
       const isCrit = Boolean(reportEntry?.hasCriticalFlag);
       queueRows.push({
@@ -181,11 +181,25 @@ export const DoctorDashboardView: React.FC<DoctorDashboardViewProps> = ({
         name: pat.name,
         clinicalMeta: ageGender,
         totalTests,
-        completedTests: totalTests > 0 ? Math.max(completedTests, totalTests) : 0,
+        completedTests,
         statusLabel: isCrit ? 'Critical' : 'Reports ready',
         statusTone: isCrit ? 'danger' : 'success',
         actionType: 'reports',
         sortWeight: isCrit ? 0 : 1
+      });
+    } else if (unreadReportPatientIds.has(pat.id)) {
+      const reportEntry = incomingReportEntries.find(e => e.patientId === pat.id);
+      const isCrit = Boolean(reportEntry?.hasCriticalFlag);
+      queueRows.push({
+        id: pat.id,
+        name: pat.name,
+        clinicalMeta: ageGender,
+        totalTests,
+        completedTests,
+        statusLabel: isCrit ? 'Critical' : 'In tests · Report',
+        statusTone: isCrit ? 'danger' : 'info',
+        actionType: 'reports',
+        sortWeight: isCrit ? 0 : 1.5
       });
     } else if (pat.priority === 'emergency') {
       queueRows.push({
@@ -250,7 +264,7 @@ export const DoctorDashboardView: React.FC<DoctorDashboardViewProps> = ({
   const unreadHeaderCount = doctorPatients.filter(p =>
     unreadReportPatientIds.has(p.id)
   ).length;
-  const reportsMetric = Math.max(reportsReadyCount, unreadHeaderCount);
+  const reportsMetric = reportsReadyCount;
 
   const liveReviewReports = incomingReportEntries.slice(0, 8);
 

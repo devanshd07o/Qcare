@@ -250,15 +250,59 @@ interface DepartmentLayoutEntry {
 
 type HospitalClinicalLayout = Record<DepartmentId, DepartmentLayoutEntry>;
 
+export interface HospitalCampusMeta {
+  entryGateLabel: string;
+  corridorLabel: string;
+  campusOverview: string;
+}
+
+export const HOSPITAL_CAMPUS_META: Record<string, HospitalCampusMeta> = {
+  'MAX-01': {
+    entryGateLabel: 'Press Enclave Gate',
+    corridorLabel: 'East & West Block Concourse',
+    campusOverview: 'East Block (Cardiac Sciences & Diagnostics) connected via Press Enclave corridor to West Block (Neuro, Pulmonary & Imaging).'
+  },
+  'APOLLO-02': {
+    entryGateLabel: 'Gate No. 1 · Atrium',
+    corridorLabel: 'Grand Atrium & Gate 4 Spine',
+    campusOverview: 'Gate No. 1 Grand Atrium links Main Building diagnostics (1st Floor opp. CCU), Gate No. 4 Sample Collection, and Heart Centre.'
+  },
+  'AIIMS-03': {
+    entryGateLabel: 'RAK OPD Gate',
+    corridorLabel: 'RAK OPD & Main Block Spine',
+    campusOverview: 'Rajkumari Amrit Kaur (RAK) OPD Block linked via covered corridor to Main Hospital Block, Dr. R.P. Centre & NSC.'
+  },
+  'SAFDARJUNG-04': {
+    entryGateLabel: 'Gate 2 · New OPD',
+    corridorLabel: 'New OPD · H-Block · SSB Spine',
+    campusOverview: 'New OPD Building (Ground Floor Gate 2 Collection) connects to Main OPD Radiology, H-Block Extension & Super Speciality Block.'
+  },
+  'RML-05': {
+    entryGateLabel: 'Central OPD Gate',
+    corridorLabel: 'Central OPD · X-Ray · SSB Link',
+    campusOverview: 'Central OPD Block (Baba Kharak Singh Marg) links Ground Floor Sample Counters, X-Ray Complex & Super Speciality Block.'
+  },
+  'LNJP-06': {
+    entryGateLabel: 'Delhi Gate OPD',
+    corridorLabel: 'Main OPD & Radiology Spine',
+    campusOverview: 'Main OPD Block (Jawaharlal Nehru Marg) connects Ground Floor Sample & X-Ray rooms with Radio-Diagnosis & Guru Nanak Eye Centre.'
+  }
+};
+
+export function getHospitalCampusMeta(hospitalOrCode?: Hospital | string): HospitalCampusMeta {
+  const code = resolveLayoutCode(hospitalOrCode);
+  return HOSPITAL_CAMPUS_META[code] || HOSPITAL_CAMPUS_META['MAX-01'];
+}
+
 export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> = {
   'MAX-01': {
     'dept-pathology': {
       name: 'Phlebotomy & Blood Lab',
-      building: 'Diagnostic Plaza',
-      wing: 'East Wing',
+      building: 'East Block (Devki Devi)',
+      wing: 'East Block Diagnostics',
       floor: 'Ground Floor',
       room: 'Room 12',
-      directions: 'From Dr. Ananya Sen (Chamber 204), take Central Tower lift to Ground Floor, cross lobby to Diagnostic Plaza Room 12.',
+      directions: 'From Dr. Ananya Sen (Chamber 204), take East Block Central Lift to Ground Floor; Phlebotomy Room 12 sits beside OPD Registration.',
       machines: 2,
       description: 'Blood sample collection, CBC, ESR, routine microscopy',
       counterId: 'counter-phleb-1',
@@ -269,11 +313,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-biochem': {
       name: 'Biochemistry & Metabolic Lab',
-      building: 'Diagnostic Plaza',
-      wing: 'East Wing',
+      building: 'East Block (Devki Devi)',
+      wing: 'East Block Diagnostics',
       floor: 'Ground Floor',
       room: 'Room 14',
-      directions: 'Ground Floor Diagnostic Plaza, past Phlebotomy, at the end of the east clinical corridor.',
+      directions: 'Ground Floor East Block, along the diagnostic corridor just past Phlebotomy Room 12.',
       machines: 2,
       counterId: 'counter-bio-1',
       counterName: 'Biochemistry Counter 1',
@@ -283,11 +327,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-cardio': {
       name: 'Cardiology Diagnostic Suite',
-      building: 'Central Tower',
-      wing: 'Heart Institute Wing',
+      building: 'East Block (Devki Devi)',
+      wing: 'Non-Invasive Cardiology',
       floor: '1st Floor',
       room: 'Room 104',
-      directions: 'Take Central Tower Elevator to 1st Floor, follow blue floor line to Heart Institute Suite 104.',
+      directions: 'Take East Block Elevator to 1st Floor; follow Cardiology signage to Non-Invasive ECG Suite Room 104.',
       machines: 2,
       counterId: 'counter-ecg-1',
       counterName: 'Cardiac Rhythm Station 1',
@@ -297,11 +341,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-radiology': {
       name: 'Radiology & Digital Imaging',
-      building: 'West Wing',
-      wing: 'Imaging Block',
+      building: 'East Block (Devki Devi)',
+      wing: 'Lower Basement Imaging',
       floor: 'Basement 1',
       room: 'Room B-08',
-      directions: 'Take West Wing service stairs or Lift 3 down to Basement 1, follow orange signage to Digital Radiography console.',
+      directions: 'Take East Block lift down to Basement 1; follow Radiology signage to Digital X-Ray Room B-08.',
       machines: 1,
       counterId: 'counter-xray-1',
       counterName: 'Digital X-Ray Console',
@@ -311,11 +355,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-ultrasound': {
       name: 'Ultrasonography & Doppler Suite',
-      building: 'Diagnostic Plaza',
-      wing: 'Sonography Wing',
+      building: 'East Block (Devki Devi)',
+      wing: 'Radiology & Sonography',
       floor: 'Ground Floor',
       room: 'Room 10',
-      directions: 'Ground Floor Diagnostic Plaza, adjacent to patient hydration lounge near Room 10.',
+      directions: 'Ground Floor East Block Diagnostics, Room 10 next to the patient hydration lounge.',
       machines: 1,
       counterId: 'counter-usg-1',
       counterName: 'Sonography Console A',
@@ -324,12 +368,12 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
       averageServiceMinutes: 12.0
     },
     'dept-ophthalmology': {
-      name: 'Ophthalmology & Retina Diagnostic Clinic',
-      building: 'Central Tower',
+      name: 'Ophthalmology & Retina Clinic',
+      building: 'West Block (Max Saket)',
       wing: 'Speciality OPD Wing',
       floor: '2nd Floor',
       room: 'Room 218',
-      directions: 'Take Central Lift to 2nd Floor, turn right past OPD Pharmacy to Eye & Retina Clinic.',
+      directions: 'Cross Press Enclave link to West Block 2nd Floor; Eye & OCT Retina Clinic is in Room 218.',
       machines: 1,
       description: 'Optical Coherence Tomography (OCT), fundus photography, automated visual refraction',
       counterId: 'counter-eye-1',
@@ -340,11 +384,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-ent': {
       name: 'ENT & Audiology Testing Suite',
-      building: 'Central Tower',
-      wing: 'Speech & Hearing Bay',
+      building: 'West Block (Max Saket)',
+      wing: 'Speech & Hearing Wing',
       floor: '1st Floor',
       room: 'Room 120',
-      directions: '1st Floor Central Tower, enter Soundproof Audiometry Corridor, Room 120.',
+      directions: 'West Block 1st Floor, turn left past Internal Medicine OPD into Audiometry Room 120.',
       machines: 1,
       counterId: 'counter-ent-1',
       counterName: 'Audiometric Soundproof Chamber',
@@ -354,11 +398,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-neurology': {
       name: 'Neuro-Electrophysiology Lab',
-      building: 'Central Tower',
-      wing: 'Neurosciences Suite',
+      building: 'West Block (Max Saket)',
+      wing: 'Neurosciences Wing',
       floor: '2nd Floor',
       room: 'Room 224',
-      directions: '2nd Floor Central Tower, follow purple indicator to Neuro-Electrophysiology Lab 224.',
+      directions: 'West Block 2nd Floor, Neurosciences Wing near Neuro ICU lobby, EEG Suite Room 224.',
       machines: 1,
       description: '32-channel digital EEG, nerve conduction studies (NCS), evoked potentials',
       counterId: 'counter-neu-1',
@@ -369,11 +413,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-pulmonary': {
       name: 'Pulmonary Function & Spirometry Lab',
-      building: 'West Wing',
-      wing: 'Respiratory OPD',
+      building: 'West Block (Max Saket)',
+      wing: 'Internal & Pulmonary OPD',
       floor: 'Ground Floor',
       room: 'Room 116',
-      directions: 'Ground Floor West Wing, entrance adjacent to Chest & Allergy Clinic.',
+      directions: 'West Block Ground Floor, adjacent to Chest & Respiratory Clinic consultation bays (Room 116).',
       machines: 1,
       description: 'Digital spirometry, flow-volume loops, bronchodilator reversibility testing',
       counterId: 'counter-pft-1',
@@ -384,11 +428,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-orthopedics': {
       name: 'Bone Mineral Densitometry (DEXA) Suite',
-      building: 'West Wing',
-      wing: 'Bone & Joint Imaging',
+      building: 'West Block (Max Saket)',
+      wing: 'Heavy Imaging Basement',
       floor: 'Basement 1',
       room: 'Room B-22',
-      directions: 'Basement 1 West Wing, adjacent to MRI/CT reception desk, Room B-22.',
+      directions: 'West Block Basement 1 adjacent to MRI & PET-CT reception desk, Room B-22.',
       machines: 1,
       description: 'Dual-energy X-ray absorptiometry (DEXA) for osteopenia/osteoporosis diagnosis',
       counterId: 'counter-dex-1',
@@ -684,26 +728,26 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
   },
   'APOLLO-02': {
     'dept-pathology': {
-      name: 'Central Phlebotomy Lounge',
-      building: 'Apollo Health Check Block',
-      wing: 'Central Phlebotomy Hall',
+      name: 'Gate 4 Sample Collection Centre',
+      building: 'Gate No. 4 Lab Wing',
+      wing: 'Sample Collection Bay',
       floor: 'Ground Floor',
       room: 'Room 102',
-      directions: 'From Dr. Rajesh Verma (Chamber 101), take connecting ramp to Apollo Health Check Block Ground Floor, Room 102.',
+      directions: 'From Dr. Rajesh Verma (Chamber 101) in the Grand Atrium, follow signage to Gate No. 4 NABL Sample Collection Room 102.',
       machines: 2,
       counterId: 'counter-phleb-apollo',
-      counterName: 'Health Check Phlebotomy Lounge',
+      counterName: 'Gate 4 Phlebotomy Lounge',
       technicianName: 'Amit Saxena',
       servedCountToday: 10,
       averageServiceMinutes: 5.0
     },
     'dept-biochem': {
       name: 'Metabolic & Endocrine Lab',
-      building: 'Apollo Health Check Block',
-      wing: 'Metabolic & Endocrine Lab',
+      building: 'Gate No. 4 Lab Wing',
+      wing: 'NABL Biochemistry Section',
       floor: 'Ground Floor',
       room: 'Room 106',
-      directions: 'Ground Floor Health Check Block, proceed past Phlebotomy to Room 106 counter.',
+      directions: 'Ground Floor Gate No. 4 Diagnostic Corridor, immediately past Phlebotomy in Room 106.',
       machines: 2,
       counterId: 'counter-bio-apollo',
       counterName: 'Metabolic Testing Desk',
@@ -713,11 +757,11 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
     },
     'dept-cardio': {
       name: 'Non-Invasive Cardiology Suite',
-      building: 'Apollo Heart Centre',
-      wing: 'Non-Invasive Cardiology',
-      floor: '2nd Floor',
+      building: 'Main Building',
+      wing: 'Opposite CCU / Cardiac OPD',
+      floor: '1st Floor',
       room: 'Room 204',
-      directions: 'Take Heart Centre glass lift to 2nd Floor, follow red cardiac icon to Room 204.',
+      directions: 'Take Grand Atrium elevator to 1st Floor; Non-Invasive Cardiology Suite Room 204 sits opposite the Coronary Care Unit (CCU).',
       machines: 2,
       counterId: 'counter-ecg-apollo',
       counterName: 'Heart Centre ECG Console',
@@ -726,29 +770,29 @@ export const HOSPITAL_CLINICAL_LAYOUTS: Record<string, HospitalClinicalLayout> =
       averageServiceMinutes: 4.5
     },
     'dept-radiology': {
-      name: 'Digital Radiography Console',
-      building: 'Diagnostic Radiology Tower',
-      wing: 'Digital Imaging Bay',
-      floor: 'Basement 1',
-      room: 'Room B-04',
-      directions: 'Take Tower Elevator down to Basement 1, follow yellow pathway to X-Ray Bay B-04.',
+      name: 'Radio-Diagnostics (X-Ray / CT)',
+      building: 'Main Building',
+      wing: 'Opposite CCU Imaging Wing',
+      floor: '1st Floor',
+      room: 'Room 109',
+      directions: '1st Floor Main Building opposite CCU Lobby; follow Radio-Diagnostics signage to X-Ray Console Room 109.',
       machines: 2,
       counterId: 'counter-xray-apollo',
-      counterName: 'Radiology Tower X-Ray Console',
+      counterName: 'Main Building X-Ray Console',
       technicianName: 'Rohan Vashist',
       servedCountToday: 6,
       averageServiceMinutes: 6.5
     },
     'dept-ultrasound': {
       name: 'Diagnostic Ultrasound Suite',
-      building: 'Apollo Health Check Block',
-      wing: 'Ultrasound Suite',
-      floor: 'Ground Floor',
+      building: 'Main Building',
+      wing: 'Opposite CCU Imaging Wing',
+      floor: '1st Floor',
       room: 'Room 110',
-      directions: 'Ground Floor Health Check Block, opposite Patient Helpdesk Lounge, Room 110.',
+      directions: '1st Floor Main Building Radiology Wing opposite CCU, Ultrasound & Doppler Bay Room 110.',
       machines: 2,
       counterId: 'counter-usg-apollo',
-      counterName: 'Health Check Sonography A',
+      counterName: 'Main Building Sonography A',
       technicianName: 'Dr. Sameer Khan',
       servedCountToday: 4,
       averageServiceMinutes: 12.0
@@ -1600,6 +1644,55 @@ export function createCanonicalDemoDataset(
       prescribedDoctorRoom: doc.room,
       chiefComplaint: 'Chest pain, tightness and uneasiness since yesterday',
       symptoms: 'Substernal chest tightness radiating to left shoulder',
+      prescribedTests: ['test-fbs', 'test-ecg'],
+      prescribedTestItems: [
+        {
+          testId: 'test-fbs',
+          testName: 'Blood Sugar Fasting',
+          technicalName: 'Fasting Blood Glucose (FBG)',
+          priority: 'normal',
+          status: 'completed',
+          completedAt: '09:35 AM',
+          completedByStaff: biochemCounter?.technicianName || 'Lab Technician'
+        },
+        {
+          testId: 'test-ecg',
+          testName: 'Heart Rhythm',
+          technicalName: '12-Lead Electrocardiogram (ECG)',
+          priority: 'normal',
+          status: 'waiting',
+          preparationInstructions: 'Rest quietly 5 minutes before electrode placement.'
+        }
+      ],
+      completedTests: ['test-fbs'],
+      currentLockedDestinationTestId: 'test-ecg',
+      activeTokenIds: {
+        'test-fbs': 'tok-rameshwar-fbs',
+        'test-ecg': 'tok-rameshwar-ecg'
+      },
+      status: 'in_transit',
+      assignedSmartRoute: ['test-fbs', 'test-ecg'],
+      registrationTime: '09:20 AM',
+      registeredAtMs: baseMs - 22 * 60_000,
+      opdTokenNumber: 'OPD-11',
+      doctorReviewStatus: 'awaiting_lab_reports',
+      notes: 'Fasting sample processed. Proceed to Cardiology Suite for 12-Lead ECG.'
+    },
+    {
+      id: 'pat-sunita',
+      uhid: 'QC-2026-9412',
+      qrSessionId: 'QC-9412',
+      name: 'Sunita Kapoor',
+      age: 44,
+      gender: 'Female',
+      contact: '+91 98444 55667',
+      priority: 'standard',
+      doctorPriority: 'normal',
+      prescribedDoctorId: doc.id,
+      prescribedDoctorName: doc.name,
+      prescribedDoctorRoom: doc.room,
+      chiefComplaint: 'Episodic dizziness and morning fatigue',
+      symptoms: 'Occasional palpitations on exertion',
       prescribedTests: [],
       prescribedTestItems: [],
       completedTests: [],
@@ -1608,7 +1701,7 @@ export function createCanonicalDemoDataset(
       assignedSmartRoute: [],
       registrationTime: '09:42 AM',
       registeredAtMs: baseMs - 4 * 60_000,
-      opdTokenNumber: 'OPD-11',
+      opdTokenNumber: 'OPD-12',
       doctorReviewStatus: 'awaiting_prescription',
       notes: 'Walk-in OPD consultation pending diagnostic order.'
     },
@@ -1644,53 +1737,6 @@ export function createCanonicalDemoDataset(
       assignedSmartRoute: ['test-fbs'],
       registrationTime: '09:30 AM',
       registeredAtMs: baseMs - 14 * 60_000,
-      opdTokenNumber: 'OPD-12',
-      doctorReviewStatus: 'awaiting_lab_reports'
-    },
-    {
-      id: 'pat-sunita',
-      uhid: 'QC-2026-9412',
-      qrSessionId: 'QC-9412',
-      name: 'Sunita Kapoor',
-      age: 44,
-      gender: 'Female',
-      contact: '+91 98444 55667',
-      priority: 'standard',
-      doctorPriority: 'normal',
-      prescribedDoctorId: doc.id,
-      prescribedDoctorName: doc.name,
-      prescribedDoctorRoom: doc.room,
-      chiefComplaint: 'Fasting glucose follow-up with episodic palpitations',
-      prescribedTests: ['test-fbs', 'test-ecg'],
-      prescribedTestItems: [
-        {
-          testId: 'test-fbs',
-          testName: 'Blood Sugar Fasting',
-          technicalName: 'Fasting Blood Glucose (FBG)',
-          priority: 'normal',
-          status: 'completed',
-          completedAt: '09:35 AM',
-          completedByStaff: biochemCounter?.technicianName || 'Lab Technician'
-        },
-        {
-          testId: 'test-ecg',
-          testName: 'Heart Rhythm',
-          technicalName: '12-Lead Electrocardiogram (ECG)',
-          priority: 'normal',
-          status: 'waiting',
-          preparationInstructions: 'Rest quietly 5 minutes before electrode placement.'
-        }
-      ],
-      completedTests: ['test-fbs'],
-      currentLockedDestinationTestId: 'test-ecg',
-      activeTokenIds: {
-        'test-fbs': 'tok-sunita-fbs',
-        'test-ecg': 'tok-sunita-ecg'
-      },
-      status: 'in_transit',
-      assignedSmartRoute: ['test-fbs', 'test-ecg'],
-      registrationTime: '09:20 AM',
-      registeredAtMs: baseMs - 22 * 60_000,
       opdTokenNumber: 'OPD-13',
       doctorReviewStatus: 'awaiting_lab_reports'
     },
@@ -1800,13 +1846,13 @@ export function createCanonicalDemoDataset(
       estimatedWaitMinutes: 2
     },
     {
-      id: 'tok-sunita-fbs',
+      id: 'tok-rameshwar-fbs',
       tokenNumber: 'B-11',
-      patientId: 'pat-sunita',
-      patientName: 'Sunita Kapoor',
-      patientUhid: 'QC-2026-9412',
-      patientAge: 44,
-      patientGender: 'Female',
+      patientId: 'pat-rameshwar',
+      patientName: 'Rameshwar Sharma',
+      patientUhid: 'QC-2026-9411',
+      patientAge: 52,
+      patientGender: 'Male',
       testId: 'test-fbs',
       testName: 'Blood Sugar Fasting',
       departmentId: 'dept-biochem',
@@ -1820,13 +1866,13 @@ export function createCanonicalDemoDataset(
       estimatedWaitMinutes: 0
     },
     {
-      id: 'tok-sunita-ecg',
+      id: 'tok-rameshwar-ecg',
       tokenNumber: 'E-14',
-      patientId: 'pat-sunita',
-      patientName: 'Sunita Kapoor',
-      patientUhid: 'QC-2026-9412',
-      patientAge: 44,
-      patientGender: 'Female',
+      patientId: 'pat-rameshwar',
+      patientName: 'Rameshwar Sharma',
+      patientUhid: 'QC-2026-9411',
+      patientAge: 52,
+      patientGender: 'Male',
       testId: 'test-ecg',
       testName: 'Heart Rhythm',
       departmentId: 'dept-cardio',
@@ -1925,13 +1971,13 @@ export function createCanonicalDemoDataset(
       technicianNotes: 'Baseline recording clean, minimal muscle tremor artifact.'
     },
     {
-      id: 'rep-sunita-fbs',
+      id: 'rep-rameshwar-fbs',
       testId: 'test-fbs',
       testName: 'Blood Sugar Fasting',
       technicalName: 'Fasting Blood Glucose (FBG)',
-      patientId: 'pat-sunita',
-      patientUhid: 'QC-2026-9412',
-      patientName: 'Sunita Kapoor',
+      patientId: 'pat-rameshwar',
+      patientUhid: 'QC-2026-9411',
+      patientName: 'Rameshwar Sharma',
       technicianName: biochemCounter?.technicianName || 'Anita Sen',
       counterId: biochemCounter?.id || 'counter-bio-1',
       roomNo: biochemRoom,

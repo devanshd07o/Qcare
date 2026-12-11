@@ -7,6 +7,7 @@ import { generatePrescriptionId, addDays } from '../utils/auth';
 const router = Router();
 
 const medicationSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
   drugName: z.string().min(1).max(200),
   genericName: z.string().optional(),
   dose: z.string().min(1),
@@ -18,6 +19,7 @@ const medicationSchema = z.object({
 });
 
 const createPrescriptionSchema = z.object({
+  id: z.string().min(3).max(64).optional(),
   patientId: z.string().min(1),
   diagnosis: z.string().optional(),
   clinicalNotes: z.string().optional(),
@@ -34,7 +36,7 @@ router.post('/', requireAuth, requireRole('doctor'), async (req: AuthRequest, re
     return;
   }
 
-  const { patientId, diagnosis, clinicalNotes, followUpDate, validDays, medications } = result.data;
+  const { id: requestedId, patientId, diagnosis, clinicalNotes, followUpDate, validDays, medications } = result.data;
 
   const patient = await prisma.patient.findFirst({
     where: { id: patientId, hospitalId: req.hospitalId },
@@ -44,7 +46,12 @@ router.post('/', requireAuth, requireRole('doctor'), async (req: AuthRequest, re
 
   const doctor = await prisma.user.findUnique({ where: { id: req.userId }, select: { name: true } });
 
-  const rxId = generatePrescriptionId();
+  const rxId = requestedId?.trim() || generatePrescriptionId();
+  const existingRx = await prisma.prescription.findUnique({ where: { id: rxId }, include: { medications: true } });
+  if (existingRx) {
+    res.status(200).json({ prescription: existingRx });
+    return;
+  }
   const validUntil = addDays(new Date(), validDays ?? 30);
 
   const prescription = await prisma.prescription.create({
@@ -59,6 +66,7 @@ router.post('/', requireAuth, requireRole('doctor'), async (req: AuthRequest, re
       validUntil,
       medications: {
         create: medications.map((med) => ({
+          ...(med.id ? { id: med.id } : {}),
           drugName: med.drugName,
           genericName: med.genericName ?? '',
           dose: med.dose,

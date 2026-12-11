@@ -88,37 +88,19 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
 
   if (patientPrescriptions.length === 0 || !primaryRx) {
     return (
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-8 sm:p-12 text-center space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center mx-auto">
-          <Pill className="w-7 h-7" />
+      <div className="bg-white rounded-[10px] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-8 sm:p-10 text-center space-y-3">
+        <div className="w-12 h-12 rounded-[8px] bg-[#E6F4F4] border border-[#087C80]/20 text-[#087C80] flex items-center justify-center mx-auto">
+          <Pill className="w-6 h-6" />
         </div>
-        <div className="space-y-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-            {language === 'hi' ? 'डिजिटल प्रिस्क्रिप्शन' : 'Digital Prescription'}
-          </span>
-          <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight text-balance leading-tight">
-            {language === 'hi'
-              ? 'परामर्श जारी है — डॉक्टर के अंतिम अनुमोदन के बाद प्रिस्क्रिप्शन यहाँ दिखेगा'
-              : 'Consultation in progress — digital prescription will appear here once finalized by your doctor'}
+        <div className="space-y-1">
+          <h2 className="text-base sm:text-lg font-bold text-[#0F172A] leading-tight">
+            {language === 'hi' ? 'अभी कोई दवाई नहीं लिखी गई है' : 'No Medicines Prescribed Yet'}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 max-w-prose mx-auto leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#64748B] max-w-md mx-auto leading-relaxed">
             {language === 'hi'
-              ? `पंजीकृत चिकित्सक ${patient.prescribedDoctorName} (${patient.prescribedDoctorRoom || currentHospital.doctorRoom || 'Consultation Room'}) जांच रिपोर्ट की समीक्षा के बाद दवाइयों की सूची जारी करेंगे।`
-              : `Once ${patient.prescribedDoctorName} (${patient.prescribedDoctorRoom || currentHospital.doctorRoom || 'Consultation Room'}) finalizes your consultation, your verified medications and pharmacy QR will sync here automatically.`}
+              ? `${patient.prescribedDoctorName} द्वारा आपकी रिपोर्ट देखने के बाद दवाइयाँ यहाँ अपने-आप दिखेंगी।`
+              : `Once ${patient.prescribedDoctorName} reviews your reports and prescribes medicines, they will appear here automatically.`}
           </p>
-        </div>
-
-        <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
-          {onShowHealthCard && (
-            <button
-              type="button"
-              onClick={onShowHealthCard}
-              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold inline-flex items-center gap-2 transition-colors duration-150 cursor-pointer"
-            >
-              <QrCode className="w-4 h-4" />
-              <span>{language === 'hi' ? 'डिजिटल हेल्थ कार्ड देखें' : 'View Digital Health Card'}</span>
-            </button>
-          )}
         </div>
       </div>
     );
@@ -150,44 +132,41 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
       )}
 
       {/* Top Rx Banner */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200 text-teal-800 flex items-center justify-center shrink-0 shadow-2xs">
-            <Pill className="w-6 h-6 text-teal-700" />
+      <div className="bg-white rounded-[10px] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-10 h-10 rounded-[8px] bg-[#E6F4F4] border border-[#087C80]/20 text-[#087C80] flex items-center justify-center shrink-0">
+            <Pill className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Official Digital Prescription
-              </span>
-              <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${statusMeta.cls}`}>
+              <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-[6px] border flex items-center gap-1 ${statusMeta.cls}`}>
                 <CheckCircle2 className="w-3 h-3" />
                 <span>{statusMeta.label}</span>
               </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5 text-balance leading-tight tabular-nums">
-              Prescription #{primaryRx.id}
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] tracking-tight mt-0.5 leading-tight">
+              Medicines from {primaryRx.doctorName}
             </h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-prose leading-normal">
-              Issued by <strong className="text-slate-800">{primaryRx.doctorName}</strong> ({patient.prescribedDoctorRoom || currentHospital.doctorRoom || 'Consultation Room'}) • {currentHospital.name}
+            <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+              {currentHospital.name} · Ref #{primaryRx.id}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
+        <div className="flex items-center gap-2 flex-wrap border-t md:border-t-0 pt-3 md:pt-0 border-[#E2E8F0]">
           <button
             type="button"
             onClick={copyPrescriptionId}
-            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+            className="min-h-[38px] px-3 py-1.5 rounded-[8px] bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#0F172A] text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
           >
-            {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <FileText className="w-3.5 h-3.5" />}
+            {copiedId ? <Check className="w-3.5 h-3.5 text-[#047857]" /> : <FileText className="w-3.5 h-3.5 text-[#64748B]" />}
             <span>{copiedId ? 'Copied' : 'Copy Rx ID'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowChemistQR(!showChemistQR)}
-            className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-2 transition-[background-color,transform] duration-150 shadow-xs cursor-pointer active:scale-95"
+            className="min-h-[38px] px-3.5 py-1.5 rounded-[8px] bg-[#087C80] hover:bg-[#066569] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
           >
             <QrCode className="w-4 h-4" />
             <span>{showChemistQR ? 'Hide Chemist QR' : 'Show Chemist QR'}</span>
@@ -196,9 +175,9 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+            className="min-h-[38px] px-3 py-1.5 rounded-[8px] border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-xs font-semibold flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-slate-500" />
+            <Printer className="w-3.5 h-3.5 text-[#64748B]" />
             <span>Print Rx</span>
           </button>
         </div>
@@ -206,27 +185,22 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
 
       {/* Chemist / Pharmacy Scan Banner (Expands on Click) */}
       {showChemistQR && (
-        <div className="bg-gradient-to-br from-teal-900 to-slate-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl border border-teal-800 animate-scaleUp">
-          <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className="bg-[#102A43] text-white rounded-[10px] p-5 sm:p-6 border border-[#1E3A5F]">
+          <div className="flex flex-col md:flex-row items-center justify-between gap-5">
             <div className="space-y-2 max-w-prose text-center md:text-left">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300 bg-white/10 px-3 py-1 rounded-full">
-                Instant Pharmacy Dispense Protocol
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[#99F6E4]">
+                For Pharmacy / Medical Store
               </span>
-              <h3 className="text-xl sm:text-2xl font-black text-white text-balance leading-tight">
-                Show this QR to Chemist or Hospital Pharmacy
+              <h3 className="text-lg sm:text-xl font-bold text-white leading-tight">
+                Show this QR at any pharmacy counter
               </h3>
-              <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed max-w-prose">
-                Any registered medical store can scan this barcode or enter patient session{' '}
-                <strong className="text-white bg-teal-800/80 px-2 py-0.5 rounded tabular-nums font-bold">
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                The pharmacist can scan this QR code or enter code{' '}
+                <strong className="text-white bg-[#087C80] px-2 py-0.5 rounded-[6px] tabular-nums font-semibold whitespace-nowrap inline-block">
                   {patient.qrSessionId || patient.uhid}
                 </strong>{' '}
-                to verify this prescription and dispense medicines.
+                to see your medicines.
               </p>
-              <div className="flex items-center gap-3 pt-2 justify-center md:justify-start text-xs text-teal-200">
-                <span className="flex items-center gap-1">✓ Tamper-proof digital seal</span>
-                <span>•</span>
-                <span className="flex items-center gap-1">✓ Real-time dispense tracking</span>
-              </div>
             </div>
 
             {/* QR Card */}
@@ -258,47 +232,47 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
 
       {/* Clinical Diagnosis & Notes Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="md:col-span-2 p-5 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-1.5">
-          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Stethoscope className="w-3.5 h-3.5 text-teal-700" />
-            <span>Primary Diagnosis & Clinical Evaluation</span>
+        <div className="md:col-span-2 p-4 sm:p-5 rounded-[10px] bg-white border border-[#E2E8F0] space-y-1.5">
+          <div className="text-[11px] font-semibold text-[#64748B] uppercase tracking-[0.04em] flex items-center gap-1.5">
+            <Stethoscope className="w-3.5 h-3.5 text-[#087C80]" />
+            <span>Diagnosis &amp; Advice</span>
           </div>
-          <p className="text-base font-extrabold text-slate-900">
+          <p className="text-base font-bold text-[#0F172A]">
             {primaryRx.diagnosis || patient.chiefComplaint || patient.symptoms || 'Clinical OPD Consultation'}
           </p>
           {primaryRx.clinicalNotes && (
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-prose">
+            <p className="text-xs text-[#475569] mt-1 leading-relaxed max-w-prose">
               {primaryRx.clinicalNotes}
             </p>
           )}
         </div>
 
-        <div className="p-5 rounded-2xl bg-teal-50/50 border border-teal-200/80 shadow-2xs space-y-2">
-          <div className="text-[10px] font-bold text-teal-800 uppercase tracking-wider flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5 text-teal-700" />
-            <span>Care Plan Schedule</span>
+        <div className="p-4 sm:p-5 rounded-[10px] bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+          <div className="text-[11px] font-semibold text-[#102A43] uppercase tracking-[0.04em] flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5 text-[#087C80]" />
+            <span>Schedule</span>
           </div>
           <div className="space-y-1 text-xs tabular-nums">
             <div className="flex justify-between">
-              <span className="text-slate-500">Issued On:</span>
-              <span className="font-bold text-slate-800">{new Date(primaryRx.issuedAt).toLocaleDateString()}</span>
+              <span className="text-[#64748B]">Issued On:</span>
+              <span className="font-semibold text-[#0F172A]">{new Date(primaryRx.issuedAt).toLocaleDateString()}</span>
             </div>
             {primaryRx.validUntil && (
               <div className="flex justify-between">
-                <span className="text-slate-500">Valid Until:</span>
-                <span className="font-bold text-slate-800">{new Date(primaryRx.validUntil).toLocaleDateString()}</span>
+                <span className="text-[#64748B]">Valid Until:</span>
+                <span className="font-semibold text-[#0F172A]">{new Date(primaryRx.validUntil).toLocaleDateString()}</span>
               </div>
             )}
             {primaryRx.followUpDate && (
-              <div className="flex justify-between pt-1 border-t border-teal-200/60">
-                <span className="text-teal-900 font-bold">Follow-up:</span>
-                <span className="font-black text-teal-950">{primaryRx.followUpDate}</span>
+              <div className="flex justify-between pt-1 border-t border-[#E2E8F0]">
+                <span className="text-[#087C80] font-semibold">Follow-up:</span>
+                <span className="font-bold text-[#0F172A]">{primaryRx.followUpDate}</span>
               </div>
             )}
             {primaryRx.dispensedPharmacy && (
-              <div className="flex justify-between pt-1 border-t border-teal-200/60">
-                <span className="text-teal-900 font-bold">Dispensed At:</span>
-                <span className="font-bold text-teal-950 truncate max-w-[140px]">{primaryRx.dispensedPharmacy}</span>
+              <div className="flex justify-between pt-1 border-t border-[#E2E8F0]">
+                <span className="text-[#047857] font-semibold">Dispensed At:</span>
+                <span className="font-semibold text-[#0F172A] truncate max-w-[140px]">{primaryRx.dispensedPharmacy}</span>
               </div>
             )}
           </div>
@@ -306,17 +280,17 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
       </div>
 
       {/* Structured Medicines Roster */}
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3 flex-wrap gap-2">
+      <div className="bg-white rounded-[10px] border border-[#E2E8F0] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3 flex-wrap gap-2">
           <div>
-            <h3 className="text-base font-extrabold text-slate-900 tracking-tight text-balance leading-tight tabular-nums">
-              Prescribed Medications ({primaryRx.medications.length})
+            <h3 className="text-base font-bold text-[#0F172A] tracking-tight leading-tight tabular-nums">
+              Prescribed Medicines ({primaryRx.medications.length})
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 max-w-prose">
-              Strictly adhere to the clinical dosages and food schedule indicated below.
+            <p className="text-xs text-[#64748B] mt-0.5 max-w-prose">
+              Follow dosage and meal instructions listed below.
             </p>
           </div>
-          <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1 rounded-full border border-slate-200 tabular-nums">
+          <span className="text-xs font-semibold text-[#102A43] bg-[#F8FAFC] px-3 py-1 rounded-[6px] border border-[#E2E8F0] tabular-nums">
             {dispensedCount} of {primaryRx.medications.length} Dispensed
           </span>
         </div>
@@ -325,7 +299,7 @@ export const PatientPrescriptionView: React.FC<PatientPrescriptionViewProps> = (
           {primaryRx.medications.map((med, index) => (
             <div
               key={med.id || index}
-              className="p-4 sm:p-5 rounded-2xl border border-slate-200/90 hover:border-teal-300 bg-slate-50/40 hover:bg-white transition-colors duration-150 space-y-3 shadow-2xs"
+              className="p-4 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC]/50 hover:bg-white transition-colors duration-150 space-y-2.5"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-start gap-3">

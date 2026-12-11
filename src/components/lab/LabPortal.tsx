@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useHospitalStore, belongsToHospital } from '../../store/useHospitalStore';
-import { PortalNavigation } from '../common/PortalNavigation';
+import { PortalSidebar } from '../common/PortalSidebar';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import {
@@ -26,31 +26,32 @@ import {
   Volume2,
   Brain,
   Wind,
-  Bone
+  Bone,
+  type LucideIcon
 } from 'lucide-react';
 
-function renderDepartmentIcon(iconName: string, className: string) {
+function getDepartmentIcon(iconName: string): LucideIcon {
   switch (iconName) {
     case 'Droplet':
-      return <Droplet className={className} strokeWidth={1.75} />;
+      return Droplet;
     case 'Activity':
-      return <Activity className={className} strokeWidth={1.75} />;
+      return Activity;
     case 'ScanLine':
-      return <ScanLine className={className} strokeWidth={1.75} />;
+      return ScanLine;
     case 'Waves':
-      return <Waves className={className} strokeWidth={1.75} />;
+      return Waves;
     case 'Eye':
-      return <Eye className={className} strokeWidth={1.75} />;
+      return Eye;
     case 'Volume2':
-      return <Volume2 className={className} strokeWidth={1.75} />;
+      return Volume2;
     case 'Brain':
-      return <Brain className={className} strokeWidth={1.75} />;
+      return Brain;
     case 'Wind':
-      return <Wind className={className} strokeWidth={1.75} />;
+      return Wind;
     case 'Bone':
-      return <Bone className={className} strokeWidth={1.75} />;
+      return Bone;
     default:
-      return <FlaskConical className={className} strokeWidth={1.75} />;
+      return FlaskConical;
   }
 }
 
@@ -67,7 +68,10 @@ export const LabPortal: React.FC = () => {
     putOnHold,
     recallFromHold,
     completeTestAndUploadReport,
-    skipToken
+    skipToken,
+    sidebarExpanded,
+    toggleSidebar,
+    signOut
   } = useHospitalStore();
 
   const currentDept = departments.find(d => d.id === activeBayDepartmentId) || departments[0];
@@ -159,29 +163,117 @@ export const LabPortal: React.FC = () => {
 
   if (!currentDept) return null;
 
+  const shortLabStationLabel = (deptId: string, fullName: string) => {
+    const key = `${deptId} ${fullName}`.toLowerCase();
+    if (key.includes('phlebotomy') || key.includes('blood lab')) return 'Blood Lab';
+    if (key.includes('biochem')) return 'Biochemistry';
+    if (key.includes('cardio') || key.includes('ecg')) return 'Cardiology ECG';
+    if (key.includes('radiology') || key.includes('x-ray') || key.includes('imaging')) return 'Radiology X-Ray';
+    if (key.includes('ultraso') || key.includes('doppler') || key.includes('usg')) return 'Ultrasound';
+    if (key.includes('ophth') || key.includes('retina')) return 'Ophthalmology';
+    if (key.includes('ent') || key.includes('audio')) return 'ENT Audiology';
+    if (key.includes('neuro') || key.includes('eeg')) return 'Neurology EEG';
+    if (key.includes('pulmon') || key.includes('spiro') || key.includes('pft')) return 'Pulmonary PFT';
+    if (key.includes('bone') || key.includes('dexa')) return 'DEXA Bone Scan';
+    return fullName.replace(/\s*\(.*?\)/g, '').trim();
+  };
+
+  const totalOpenLabCount = queueTokens.filter(t => ['waiting', 'called', 'in_progress'].includes(t.status)).length;
+  const CurrentDeptIcon = getDepartmentIcon(currentDept.iconName);
+
   return (
-    <PortalNavigation title="Diagnostic stations" context={currentHospital.shortName} active={currentDept.id}
-      onSelect={id => {
-        setActiveBayDepartmentId(id);
-        setSelectedTokenId(null);
-        setIsReportModalOpen(false);
-        setQueueSearch('');
-        setQueueTab('waiting');
-      }}
-      items={departments.map(dept => ({
-        id: dept.id, label: dept.name, detail: dept.location.room,
-        icon: renderDepartmentIcon(dept.iconName, 'w-4 h-4 shrink-0'),
-        count: queueTokens.filter(t => t.departmentId === dept.id && ['waiting', 'called', 'in_progress'].includes(t.status)).length
-      }))}>
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] font-sans text-[#0F172A] pb-12 space-y-6">
-      {/* ══════════════════════════════════════════════════════════════════
-          TOPBAR (Clinical White Surface + #E2E8F0 Border)
-      ══════════════════════════════════════════════════════════════════ */}
-      <header className="flex justify-between items-center border-b border-slate-200 pb-3 gap-3">
-        <div><h1 className="text-xl font-semibold">{currentDept.name}</h1>
-          <p className="text-sm text-slate-600">{currentDept.location.room} · {currentDept.location.floor}</p></div>
-        <span className="text-sm text-slate-600">{currentCounter?.technicianName}</span>
-      </header>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] font-sans text-[#0F172A]">
+      <PortalSidebar
+        title="Lab Stations"
+        activeId={currentDept.id}
+        onSelect={id => {
+          setActiveBayDepartmentId(id);
+          setSelectedTokenId(null);
+          setIsReportModalOpen(false);
+          setQueueSearch('');
+          setQueueTab('waiting');
+        }}
+        isExpanded={sidebarExpanded}
+        onToggleExpand={toggleSidebar}
+        onSignOut={signOut}
+        unreadBadgeCount={totalOpenLabCount}
+        mobileDrawerLabel="Diagnostic station navigation"
+        desktopAriaLabel="Lab station sidebar"
+        navAriaLabel="Diagnostic stations"
+        items={departments.map(dept => {
+          const openCount = queueTokens.filter(
+            t => t.departmentId === dept.id && ['waiting', 'called', 'in_progress'].includes(t.status)
+          ).length;
+          return {
+            id: dept.id,
+            label: shortLabStationLabel(dept.id, dept.name),
+            sublabel: dept.location.room,
+            Icon: getDepartmentIcon(dept.iconName),
+            count: openCount,
+            showCollapsedBadge: openCount > 0
+          };
+        })}
+      />
+
+      <div
+        className={`pb-12 transition-[padding-left] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          sidebarExpanded ? 'md:pl-[224px]' : 'md:pl-[68px]'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 sm:pt-6 space-y-6">
+          {/* Editorial Clinical Masthead (aligned with Doctor Portal) */}
+          <header className="pb-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#087C80]">
+                <CurrentDeptIcon className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>
+                  Diagnostic Station · {currentHospital.shortName} · {currentDept.location.room} · {currentDept.location.floor}
+                </span>
+              </div>
+              <h1 className="text-[22px] sm:text-[24px] font-bold tracking-[-0.02em] text-[#0F172A] truncate leading-tight mt-0.5 text-balance">
+                {currentDept.name}
+              </h1>
+              {currentCounter?.technicianName && (
+                <p className="text-[13px] text-[#64748B] mt-0.5 tabular-nums">
+                  Station lead: <strong className="font-semibold text-[#0F172A]">{currentCounter.technicianName}</strong> · {currentCounter.name}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <span className="h-9 px-3 rounded-[8px] bg-white border border-[#E2E8F0] text-[12px] font-semibold text-[#102A43] inline-flex items-center tabular-nums">
+                {waitingTokens.length} active · {completedTokens.length} done
+              </span>
+            </div>
+          </header>
+
+          {/* Minimal KPI Stat Row (Doctor Portal parity) */}
+          <div className="grid grid-cols-3 gap-3 sm:gap-4">
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                Waiting
+              </div>
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#0F172A]">
+                {queueWaiting.length}
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                On Hold
+              </div>
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#B45309]">
+                {onHoldTokens.length}
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                Served
+              </div>
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#047857]">
+                {completedTokens.length}
+              </div>
+            </div>
+          </div>
 
       {/* ══════════════════════════════════════════════════════════════════
           MAIN LAYOUT — left: counter (5 cols) | right: queue (7 cols)
@@ -351,36 +443,6 @@ export const LabPortal: React.FC = () => {
                 )}
               </div>
             )}
-          </div>
-
-          {/* Stats strip */}
-          <div className="rounded-[10px] border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] px-4 py-3.5">
-            <div className="grid grid-cols-3 divide-x divide-[#E2E8F0] text-center">
-              <div className="px-2">
-                <div className="tabular-nums font-semibold text-[22px] leading-[1.2] text-[#0F172A]">
-                  {queueWaiting.length}
-                </div>
-                <div className="text-[11px] font-medium text-[#64748B] uppercase tracking-[0.04em] mt-1">
-                  Waiting
-                </div>
-              </div>
-              <div className="px-2">
-                <div className="tabular-nums font-semibold text-[22px] leading-[1.2] text-[#B45309]">
-                  {onHoldTokens.length}
-                </div>
-                <div className="text-[11px] font-medium text-[#64748B] uppercase tracking-[0.04em] mt-1">
-                  On hold
-                </div>
-              </div>
-              <div className="px-2">
-                <div className="tabular-nums font-semibold text-[22px] leading-[1.2] text-[#047857]">
-                  {completedTokens.length}
-                </div>
-                <div className="text-[11px] font-medium text-[#64748B] uppercase tracking-[0.04em] mt-1">
-                  Served
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -569,7 +631,7 @@ export const LabPortal: React.FC = () => {
       ══════════════════════════════════════════════════════════════════ */}
       {isReportModalOpen && currentToken && activeTest && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto bg-slate-950/55"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 overflow-y-auto bg-[#102A43]/[0.16]"
           role="dialog"
           aria-modal="true"
           aria-label="Lab Report Entry"
@@ -690,7 +752,8 @@ export const LabPortal: React.FC = () => {
           </div>
         </div>
       )}
+        </div>
+      </div>
     </div>
-    </PortalNavigation>
   );
 };

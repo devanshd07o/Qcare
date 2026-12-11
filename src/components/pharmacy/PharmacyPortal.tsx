@@ -2,9 +2,10 @@ import React, { useState, useRef, useMemo } from 'react';
 import {
   Search, ShieldCheck, Pill, Clock, CheckCircle2,
   AlertTriangle, User, Calendar, FileText,
-  Package, X, Loader2, Stethoscope, ArrowLeft,
+  Package, X, Loader2, Stethoscope,
   ScanLine, Check, ChevronRight
 } from 'lucide-react';
+import { PortalSidebar } from '../common/PortalSidebar';
 import {
   pharmacyApi,
   getAccessToken,
@@ -84,14 +85,17 @@ function toApiPatientSummary(p: Patient): ApiPatientSummary {
   };
 }
 
-export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, pharmacyName, onBack }) => {
+export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, pharmacyName }) => {
   const {
     currentHospital,
     currentUser,
     patients: storePatients,
     prescriptions: storePrescriptions,
     dispenseRecords: storeDispenseRecords,
-    dispenseMedications
+    dispenseMedications,
+    sidebarExpanded,
+    toggleSidebar,
+    signOut
   } = useHospitalStore();
 
   const effectivePharmacistName =
@@ -99,6 +103,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
   const effectivePharmacyName =
     currentUser?.role === 'pharmacist' && currentUser.identifier ? currentUser.identifier : pharmacyName;
 
+  const [sidebarTab, setSidebarTab] = useState<'scan' | 'active' | 'history'>('scan');
   const [mode, setMode] = useState<'scan' | 'result'>('scan');
   const [qrInput, setQrInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -382,153 +387,226 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
   };
 
   return (
-    <div className="min-h-[calc(100vh-120px)] bg-[#F5F7FA] text-[#0F172A] font-sans pb-12">
-      <div className="max-w-4xl mx-auto px-3 sm:px-4 pt-2 space-y-5">
-        {/* Clinical Pharmacy Header Bar */}
-        <div className="bg-white border border-[#E2E8F0] rounded-[10px] px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="min-h-[40px] px-3 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0"
-            >
-              <ArrowLeft size={15} className="text-[#64748B]" />
-              <span>Back</span>
-            </button>
-            <div className="w-px h-6 bg-[#E2E8F0] shrink-0" aria-hidden="true" />
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[8px] bg-[#102A43] text-white grid place-items-center shrink-0">
-                <Pill size={17} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#087C80] leading-tight">
-                  Pharmacy Dispensary
-                </p>
-                <p className="text-sm font-semibold text-[#0F172A] truncate leading-tight">
-                  {effectivePharmacyName}
-                </p>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-[8px] bg-[#F8FAFC] border border-[#E2E8F0] text-xs text-[#64748B]">
-            <User size={13} className="text-[#102A43]" />
-            <span className="font-semibold text-[#0F172A]">{effectivePharmacistName}</span>
-          </div>
-        </div>
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] text-[#0F172A] font-sans">
+      <PortalSidebar
+        title="Pharmacy"
+        activeId={mode === 'result' ? 'active' : sidebarTab}
+        onSelect={id => {
+          const nextTab = id as 'scan' | 'active' | 'history';
+          setSidebarTab(nextTab);
+          setMode('scan');
+          setError('');
+        }}
+        isExpanded={sidebarExpanded}
+        onToggleExpand={toggleSidebar}
+        onSignOut={signOut}
+        unreadBadgeCount={patientsWithRx.length}
+        mobileDrawerLabel="Pharmacy navigation"
+        desktopAriaLabel="Pharmacy sidebar"
+        navAriaLabel="Pharmacy sections"
+        items={[
+          { id: 'scan', label: 'Scan / Lookup Rx', Icon: ScanLine, showCollapsedBadge: false },
+          {
+            id: 'active',
+            label: 'Active Rx',
+            Icon: Pill,
+            count: patientsWithRx.length,
+            highlightNew: patientsWithRx.length > 0,
+            showCollapsedBadge: patientsWithRx.length > 0
+          },
+          {
+            id: 'history',
+            label: 'Dispense Log',
+            Icon: Clock,
+            count: hospitalScopedDispenses.length,
+            showCollapsedBadge: false
+          }
+        ]}
+      />
 
-        {/* SCAN MODE */}
-        {mode === 'scan' && (
-          <div className="space-y-5">
-            <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-6 sm:p-8 flex flex-col items-center gap-5 max-w-lg mx-auto">
-              <div className="w-16 h-16 rounded-[10px] bg-[#E6F4F4] border border-[#087C80]/20 grid place-items-center">
-                <ScanLine size={30} className="text-[#087C80]" />
+      <div
+        className={`pb-12 transition-[padding-left] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          sidebarExpanded ? 'md:pl-[224px]' : 'md:pl-[68px]'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 sm:pt-6 space-y-6">
+          {/* Editorial Pharmacy Masthead (aligned with Doctor Portal) */}
+          <header className="pb-4 border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#087C80]">
+                <Pill className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Pharmacy Dispensary · {currentHospital.shortName}</span>
               </div>
-
-              <div className="text-center space-y-1">
-                <h2 className="text-xl font-bold text-[#102A43] leading-tight text-balance">
-                  Scan or Lookup Patient Rx
-                </h2>
-                <p className="text-sm text-[#64748B] max-w-prose leading-relaxed">
-                  Enter patient QR session ID, UHID, or OPD token to load active digital prescriptions.
-                </p>
-              </div>
-
-              {error && (
-                <div className="w-full flex items-center gap-2 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-[8px] px-4 py-3 text-sm">
-                  <AlertTriangle size={15} className="shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="w-full flex flex-col sm:flex-row gap-2">
-                <input
-                  ref={inputRef}
-                  className="flex-1 h-11 px-3.5 rounded-[8px] bg-white border border-[#CBD5E1] focus:border-[#087C80] focus:ring-2 focus:ring-[#087C80]/20 text-base md:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none tabular-nums transition-colors duration-150"
-                  placeholder="e.g. QC-9410 or QC-2026-9410"
-                  value={qrInput}
-                  onChange={e => setQrInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleScan()}
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  className="min-h-[44px] px-5 rounded-[8px] bg-[#087C80] hover:bg-[#066569] disabled:opacity-55 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed shrink-0"
-                  onClick={() => handleScan()}
-                  disabled={loading || !qrInput.trim()}
-                >
-                  {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-                  <span>{loading ? 'Searching...' : 'Lookup Rx'}</span>
-                </button>
-              </div>
-
-              <p className="text-xs text-[#64748B] text-center max-w-prose leading-relaxed">
-                Patient shares QR code from their QCare health card or printed OPD slip.
+              <h1 className="text-[22px] sm:text-[24px] font-bold tracking-[-0.02em] text-[#0F172A] truncate leading-tight mt-0.5 text-balance">
+                {effectivePharmacyName}
+              </h1>
+              <p className="text-[13px] text-[#64748B] mt-0.5 tabular-nums">
+                Pharmacist on duty: <strong className="font-semibold text-[#0F172A]">{effectivePharmacistName}</strong>
               </p>
             </div>
 
-            {/* Quick-select patients with active prescriptions (Store Mode) */}
-            {!getAccessToken() && patientsWithRx.length > 0 && (
-              <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-5 space-y-3">
-                <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2.5">
-                  <h3 className="text-sm font-bold text-[#102A43] text-balance leading-tight">
-                    Patients with Active Prescriptions ({patientsWithRx.length})
-                  </h3>
-                  <span className="text-xs text-[#64748B]">{currentHospital.shortName}</span>
-                </div>
-                <div className="divide-y divide-[#E2E8F0]">
-                  {patientsWithRx.map(({ patient: p, rxCount, latestRx }) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => openStorePatient(p.id, latestRx.id)}
-                      className="w-full py-3 px-2 hover:bg-[#F8FAFC] flex items-center justify-between gap-3 text-left transition-colors duration-150 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-[#0F172A]">{p.name}</span>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0] text-[#102A43] tabular-nums">
-                            {p.qrSessionId} · {p.uhid}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border uppercase ${rxStatusBadge(latestRx.status)}`}>
-                            {latestRx.status.replace('_', ' ')}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
-                          {rxCount} Rx · {latestRx.medications.length} medication(s) · Dr. {latestRx.doctorName}
-                        </p>
-                      </div>
-                      <ChevronRight size={16} className="text-[#64748B] shrink-0" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <span className="h-9 px-3 rounded-[8px] bg-white border border-[#E2E8F0] text-[12px] font-semibold text-[#102A43] inline-flex items-center tabular-nums">
+                {patientsWithRx.length} pending Rx · {hospitalScopedDispenses.length} dispensed
+              </span>
+            </div>
+          </header>
 
-            {/* Recent Pharmacy Dispense History */}
-            {!getAccessToken() && hospitalScopedDispenses.length > 0 && (
-              <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#102A43] border-b border-[#E2E8F0] pb-2.5 text-balance leading-tight">
-                  Recent Dispense Log ({hospitalScopedDispenses.length})
-                </h3>
-                <div className="divide-y divide-[#E2E8F0]">
-                  {hospitalScopedDispenses.slice(0, 6).map(rec => (
-                    <div key={rec.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#0F172A]">
-                          {rec.patientName} <span className="text-[#64748B] tabular-nums">({rec.patientUhid})</span>
-                        </p>
-                        <p className="text-[#64748B] truncate">{rec.medicationsDispensed.join(', ')}</p>
-                      </div>
-                      <span className="text-[#64748B] tabular-nums shrink-0">
-                        {new Date(rec.dispensedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+          {/* Minimal KPI Stat Row (Doctor Portal parity) */}
+          <div className="grid grid-cols-3 gap-3 sm:gap-4">
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                Pending Rx
               </div>
-            )}
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#087C80]">
+                {patientsWithRx.length}
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                Medications Queued
+              </div>
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#0F172A]">
+                {patientsWithRx.reduce((sum, entry) => sum + entry.latestRx.medications.length, 0)}
+              </div>
+            </div>
+            <div className="rounded-[10px] border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="text-[11px] font-medium uppercase tracking-[0.04em] text-[#64748B]">
+                Dispensed Today
+              </div>
+              <div className="mt-1 tabular-nums font-semibold text-[24px] leading-[1.2] text-[#047857]">
+                {hospitalScopedDispenses.length}
+              </div>
+            </div>
           </div>
-        )}
+
+          {/* SCAN MODE */}
+          {mode === 'scan' && (
+            <div className="space-y-5">
+              {sidebarTab === 'scan' && (
+                <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-6 sm:p-8 flex flex-col items-center gap-5 max-w-lg mx-auto">
+                  <div className="w-16 h-16 rounded-[10px] bg-[#E6F4F4] border border-[#087C80]/20 grid place-items-center">
+                    <ScanLine size={30} className="text-[#087C80]" />
+                  </div>
+
+                  <div className="text-center space-y-1">
+                    <h2 className="text-xl font-bold text-[#102A43] leading-tight text-balance">
+                      Scan or Lookup Patient Rx
+                    </h2>
+                    <p className="text-sm text-[#64748B] max-w-prose leading-relaxed">
+                      Enter patient QR session ID, UHID, or OPD token to load active digital prescriptions.
+                    </p>
+                  </div>
+
+                  {error && (
+                    <div className="w-full flex items-center gap-2 bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C] rounded-[8px] px-4 py-3 text-sm">
+                      <AlertTriangle size={15} className="shrink-0" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  <div className="w-full flex flex-col sm:flex-row gap-2">
+                    <input
+                      ref={inputRef}
+                      className="w-full sm:flex-1 h-11 shrink-0 px-3.5 rounded-[8px] bg-white border border-[#CBD5E1] focus:border-[#087C80] focus:ring-2 focus:ring-[#087C80]/20 text-base md:text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none tabular-nums transition-colors duration-150"
+                      placeholder="e.g. QC-9410 or QC-2026-9410"
+                      value={qrInput}
+                      onChange={e => setQrInput(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleScan()}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="min-h-[44px] px-5 rounded-[8px] bg-[#087C80] hover:bg-[#066569] disabled:opacity-55 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed shrink-0"
+                      onClick={() => handleScan()}
+                      disabled={loading || !qrInput.trim()}
+                    >
+                      {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+                      <span>{loading ? 'Searching...' : 'Lookup Rx'}</span>
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-[#64748B] text-center max-w-prose leading-relaxed">
+                    Patient shares QR code from their QCare health card or printed OPD slip.
+                  </p>
+                </div>
+              )}
+
+              {/* Quick-select patients with active prescriptions */}
+              {(sidebarTab === 'scan' || sidebarTab === 'active') && patientsWithRx.length > 0 && (
+                <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-5 space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2.5">
+                    <h3 className="text-sm font-bold text-[#102A43] text-balance leading-tight">
+                      Patients with Active Prescriptions ({patientsWithRx.length})
+                    </h3>
+                    <span className="text-xs text-[#64748B]">{currentHospital.shortName}</span>
+                  </div>
+                  <div className="divide-y divide-[#E2E8F0]">
+                    {patientsWithRx.map(({ patient: p, rxCount, latestRx }) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => openStorePatient(p.id, latestRx.id)}
+                        className="w-full py-3 px-2 hover:bg-[#F8FAFC] flex items-center justify-between gap-3 text-left transition-colors duration-150 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-sm text-[#0F172A]">{p.name}</span>
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[6px] bg-[#F8FAFC] border border-[#E2E8F0] text-[#102A43] tabular-nums">
+                              {p.qrSessionId} · {p.uhid}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border uppercase ${rxStatusBadge(latestRx.status)}`}>
+                              {latestRx.status.replace('_', ' ')}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+                            {rxCount} Rx · {latestRx.medications.length} medication(s) · {latestRx.doctorName.startsWith('Dr.') ? latestRx.doctorName : `Dr. ${latestRx.doctorName}`}
+                          </p>
+                        </div>
+                        <ChevronRight size={16} className="text-[#64748B] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sidebarTab === 'active' && patientsWithRx.length === 0 && (
+                <div className="bg-white border border-[#E2E8F0] rounded-[10px] px-6 py-12 text-center text-sm text-[#64748B]">
+                  No active prescriptions issued at {currentHospital.shortName} yet.
+                </div>
+              )}
+
+              {/* Recent Pharmacy Dispense History */}
+              {(sidebarTab === 'scan' || sidebarTab === 'history') && hospitalScopedDispenses.length > 0 && (
+                <div className="bg-white border border-[#E2E8F0] rounded-[10px] p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-[#102A43] border-b border-[#E2E8F0] pb-2.5 text-balance leading-tight">
+                    Recent Dispense Log ({hospitalScopedDispenses.length})
+                  </h3>
+                  <div className="divide-y divide-[#E2E8F0]">
+                    {hospitalScopedDispenses.slice(0, 10).map(rec => (
+                      <div key={rec.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#0F172A]">
+                            {rec.patientName} <span className="text-[#64748B] tabular-nums">({rec.patientUhid})</span>
+                          </p>
+                          <p className="text-[#64748B] truncate">{rec.medicationsDispensed.join(', ')}</p>
+                        </div>
+                        <span className="text-[#64748B] tabular-nums shrink-0">
+                          {new Date(rec.dispensedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sidebarTab === 'history' && hospitalScopedDispenses.length === 0 && (
+                <div className="bg-white border border-[#E2E8F0] rounded-[10px] px-6 py-12 text-center text-sm text-[#64748B]">
+                  No medications dispensed at {currentHospital.shortName} yet.
+                </div>
+              )}
+            </div>
+          )}
 
         {/* RESULT MODE */}
         {mode === 'result' && activePatient && (
@@ -761,6 +839,7 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

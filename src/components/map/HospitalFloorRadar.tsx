@@ -1,922 +1,1129 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  ArrowLeft, 
-  MapPin, 
-  Clock, 
-  Users, 
-  CheckCircle2, 
-  Navigation, 
+import React, { useMemo, useState, useEffect } from 'react';
+import {
+  MapPin,
+  Clock,
+  Users,
+  CheckCircle2,
+  Navigation,
   AlertCircle,
   Check,
   Compass,
-  CornerDownRight
 } from 'lucide-react';
-import { useHospitalStore } from '../../store/useHospitalStore';
+import { belongsToHospital, useHospitalStore } from '../../store/useHospitalStore';
+import { getHospitalCampusMeta } from '../../data/mockHospitalData';
+import {
+  calculateDepartmentCurrentWait,
+  formatWaitRange,
+} from '../../engine/queueRouter';
+import { Badge, BadgeVariant } from '../ui/badge';
 import { RouteStep } from '../../types';
 
 interface HospitalFloorRadarProps {
   onClose?: () => void;
+  language?: 'en' | 'hi';
 }
 
-type FloorKey = 'Ground Floor' | '1st Floor' | '2nd Floor' | 'Basement 1';
+const FLOOR_SORT_ORDER = ['Basement 1', 'Ground Floor', '1st Floor', '2nd Floor', '3rd Floor'];
 
-export const HospitalFloorRadar: React.FC<HospitalFloorRadarProps> = ({ onClose }) => {
-  const { 
-    departments, 
-    counters, 
-    queueTokens, 
-    selectedPatient, 
+interface ChamberGeometry {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  side: 'left' | 'right';
+  doorY: number;
+}
+
+const FOUR_ROOM_SLOTS: readonly ChamberGeometry[] = [
+  { x: 24, y: 36, w: 268, h: 204, side: 'left', doorY: 162 },
+  { x: 24, y: 240, w: 268, h: 214, side: 'left', doorY: 370 },
+  { x: 468, y: 36, w: 268, h: 204, side: 'right', doorY: 162 },
+  { x: 468, y: 240, w: 268, h: 214, side: 'right', doorY: 370 },
+];
+
+const TWO_ROOM_SLOTS: readonly ChamberGeometry[] = [
+  { x: 24, y: 36, w: 268, h: 268, side: 'left', doorY: 196 },
+  { x: 468, y: 36, w: 268, h: 268, side: 'right', doorY: 196 },
+];
+
+function wrapSvgLines(text: string, maxChars: number): [string, string?] {
+  if (text.length <= maxChars) return [text];
+  const words = text.split(/\s+/);
+  let line1 = '';
+  let line2 = '';
+  for (const w of words) {
+    if (!line2 && (line1 ? `${line1} ${w}` : w).length <= maxChars) {
+      line1 = line1 ? `${line1} ${w}` : w;
+    } else {
+      line2 = line2 ? `${line2} ${w}` : w;
+    }
+  }
+  if (line2.length > maxChars) {
+    line2 = `${line2.slice(0, Math.max(1, maxChars - 1))}…`;
+  }
+  return line2 ? [line1, line2] : [line1];
+}
+
+function getQueuePillStyle(
+  waitingCount: number,
+  isClosed: boolean,
+  hi: boolean
+): { label: string; fill: string; stroke: string; text: string; badgeVariant: BadgeVariant } {
+  if (isClosed) {
+    return {
+      label: hi ? 'बंद' : 'Closed',
+      fill: 'var(--danger-bg)',
+      stroke: 'var(--danger)',
+      text: 'var(--danger)',
+      badgeVariant: 'error',
+    };
+  }
+  if (waitingCount === 0) {
+    return {
+      label: hi ? '0 कतार में' : '0 waiting',
+      fill: 'var(--status-success-bg)',
+      stroke: 'var(--status-success-border)',
+      text: 'var(--status-success)',
+      badgeVariant: 'success',
+    };
+  }
+  if (waitingCount <= 2) {
+    return {
+      label: hi ? `${waitingCount} कतार में` : `${waitingCount} waiting`,
+      fill: 'var(--accent-subtle)',
+      stroke: 'var(--accent-primary)',
+      text: 'var(--accent-primary)',
+      badgeVariant: 'default',
+    };
+  }
+  return {
+    label: hi ? `${waitingCount} कतार में` : `${waitingCount} waiting`,
+    fill: 'var(--status-warning-bg)',
+    stroke: 'var(--status-warning-border)',
+    text: 'var(--status-warning)',
+    badgeVariant: 'warning',
+  };
+}
+
+export const HospitalFloorRadar: React.FC<HospitalFloorRadarProps> = ({
+  language: propLanguage,
+}) => {
+  const {
+    currentHospital,
+    departments,
+    counters,
+    queueTokens: allTokens,
+    selectedPatient,
     currentRoutingPlan,
     tests,
-    markTestCompletedByPatient
+    language: storeLanguage,
+    markTestCompletedByPatient,
   } = useHospitalStore();
 
-  // Find the patient's current upcoming diagnostic test
+  const hi = (propLanguage ?? storeLanguage) === 'hi';
+
+  const hospitalTokens = useMemo(
+    () => allTokens.filter(t => belongsToHospital(t, currentHospital)),
+    [allTokens, currentHospital]
+  );
+
   const upNextStep = useMemo(() => {
     return currentRoutingPlan.smartRouteSteps.find(
       (s: RouteStep) => !selectedPatient?.completedTests.includes(s.testId)
     );
   }, [currentRoutingPlan.smartRouteSteps, selectedPatient?.completedTests]);
 
-  // Default active floor to the floor of the upcoming test, or Ground Floor
-  const initialFloor: FloorKey = (upNextStep?.location.floor as FloorKey) || 'Ground Floor';
-  const [activeFloor, setActiveFloor] = useState<FloorKey>(initialFloor);
-
-  // Selected department for inspection deck (defaults to upcoming test dept)
-  const [selectedDeptId, setSelectedDeptId] = useState<string>(() => {
-    return upNextStep?.departmentId || 'dept-ultrasound';
-  });
-
-  // Calculate live statistics for all departments with realistic wait times (NO 99m fallback!)
-  const deptStats = useMemo(() => {
-    return departments.map(dept => {
-      const deptCounters = counters.filter(c => c.departmentId === dept.id);
-      const activeCounters = deptCounters.filter(c => c.status === 'active');
-      const waitingTokens = queueTokens.filter(t => t.departmentId === dept.id && (t.status === 'waiting' || t.status === 'in_progress'));
-      
-      const effectiveCountersCount = Math.max(1, activeCounters.length);
-      const avgDuration = activeCounters.length > 0 && activeCounters[0].averageServiceMinutes
-        ? activeCounters[0].averageServiceMinutes
-        : 6.0;
-
-      // Realistic wait time: 0 if no queue, else (waitingCount * avgDuration) / counters
-      const waitMins = waitingTokens.length === 0
-        ? 0
-        : Math.max(4, Math.round((waitingTokens.length * avgDuration) / effectiveCountersCount));
-
-      return {
-        dept,
-        deptCounters,
-        activeCounters,
-        waitingTokens,
-        waitMins
-      };
+  const availableFloors = useMemo(() => {
+    const distinct = Array.from(new Set(departments.map(d => d.location.floor).filter(Boolean)));
+    return distinct.sort((a, b) => {
+      const ia = FLOOR_SORT_ORDER.indexOf(a);
+      const ib = FLOOR_SORT_ORDER.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
     });
-  }, [departments, counters, queueTokens]);
+  }, [departments]);
 
-  // Selected department details
-  const selectedDept = departments.find(d => d.id === selectedDeptId) || departments[0];
-  const selectedStats = deptStats.find(s => s.dept.id === selectedDept?.id);
+  const defaultFloor = upNextStep?.location.floor || availableFloors[0] || 'Ground Floor';
+  const [activeFloor, setActiveFloor] = useState<string>(defaultFloor);
+  const [selectedDeptId, setSelectedDeptId] = useState<string>(
+    () => upNextStep?.departmentId || departments[0]?.id || ''
+  );
 
-  // Check if patient has prescribed test in selected room
+  useEffect(() => {
+    if (upNextStep?.location.floor) {
+      setActiveFloor(upNextStep.location.floor);
+    }
+    if (upNextStep?.departmentId) {
+      setSelectedDeptId(upNextStep.departmentId);
+    }
+  }, [upNextStep?.departmentId, upNextStep?.location.floor]);
+
+  const deptStatsMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof calculateDepartmentCurrentWait>>();
+    for (const dept of departments) {
+      map.set(
+        dept.id,
+        calculateDepartmentCurrentWait(
+          dept.id,
+          hospitalTokens,
+          counters,
+          selectedPatient?.id,
+          departments
+        )
+      );
+    }
+    return map;
+  }, [departments, hospitalTokens, counters, selectedPatient?.id]);
+
+  const floorDepartments = useMemo(
+    () => departments.filter(d => d.location.floor === activeFloor),
+    [departments, activeFloor]
+  );
+
+  // Pair real departments on this floor to architectural chamber polygons sharing corridor walls
+  const roomPlacements = useMemo(() => {
+    const slots = floorDepartments.length <= 2 ? TWO_ROOM_SLOTS : FOUR_ROOM_SLOTS;
+    return floorDepartments.slice(0, slots.length).map((dept, idx) => ({
+      dept,
+      box: slots[idx],
+    }));
+  }, [floorDepartments]);
+
+  const selectedDept =
+    departments.find(d => d.id === selectedDeptId) ||
+    floorDepartments[0] ||
+    departments[0];
+
+  const selectedStats = selectedDept ? deptStatsMap.get(selectedDept.id) : undefined;
+
   const matchingPatientStep = currentRoutingPlan.smartRouteSteps.find(
     (s: RouteStep) => s.departmentId === selectedDept?.id
   );
-  const isStepDone = matchingPatientStep 
-    ? selectedPatient?.completedTests.includes(matchingPatientStep.testId) 
+  const isSelectedStepDone = matchingPatientStep
+    ? Boolean(selectedPatient?.completedTests.includes(matchingPatientStep.testId))
     : false;
 
-  const matchingTest = tests.find(t => t.departmentId === selectedDept?.id);
+  const matchingTest = tests.find(
+    t => t.id === matchingPatientStep?.testId || t.departmentId === selectedDept?.id
+  );
 
-  // Helper to format floor button count
-  const getFloorRoomCount = (floor: FloorKey) => {
-    return departments.filter(d => d.location.floor === floor).length;
+  const patientPendingDepts = useMemo(() => {
+    const map = new Map<string, RouteStep>();
+    for (const step of currentRoutingPlan.smartRouteSteps) {
+      if (!selectedPatient?.completedTests.includes(step.testId) && !map.has(step.departmentId)) {
+        map.set(step.departmentId, step);
+      }
+    }
+    return map;
+  }, [currentRoutingPlan.smartRouteSteps, selectedPatient?.completedTests]);
+
+  const patientDoneDepts = useMemo(() => {
+    const set = new Set<string>();
+    for (const step of currentRoutingPlan.smartRouteSteps) {
+      if (selectedPatient?.completedTests.includes(step.testId)) {
+        set.add(step.departmentId);
+      }
+    }
+    return set;
+  }, [currentRoutingPlan.smartRouteSteps, selectedPatient?.completedTests]);
+
+  const handleSelectFloor = (floor: string) => {
+    setActiveFloor(floor);
+    const nextOnFloor = departments.find(
+      d => d.location.floor === floor && d.id === upNextStep?.departmentId
+    );
+    const firstOnFloor = nextOnFloor || departments.find(d => d.location.floor === floor);
+    if (firstOnFloor) setSelectedDeptId(firstOnFloor.id);
   };
 
+  // Compute walking route polyline from Entrance/Lifts along Central Corridor to Next Stop / Selected Room doorway
+  const routeTargetPlacement = useMemo(() => {
+    if (upNextStep) {
+      const nextOnFloor = roomPlacements.find(r => r.dept.id === upNextStep.departmentId);
+      if (nextOnFloor) return nextOnFloor;
+    }
+    return roomPlacements.find(r => r.dept.id === selectedDept?.id) || null;
+  }, [roomPlacements, upNextStep, selectedDept?.id]);
+
+  const isGroundFloor = activeFloor === 'Ground Floor';
+  const campusMeta = useMemo(() => getHospitalCampusMeta(currentHospital), [currentHospital]);
+  const startPointY = isGroundFloor ? 348 : 144;
+  const corridorAxisX = 380;
+  const cleanBlockTitle = (raw?: string) => (raw || '').replace(/\s*\([^)]*\)/g, '').trim();
+  const leftBuildings = Array.from(
+    new Set(
+      roomPlacements
+        .filter(r => r.box.side === 'left')
+        .map(r => cleanBlockTitle(r.dept.location.building) || r.dept.location.wing)
+        .filter(Boolean)
+    )
+  );
+  const rightBuildings = Array.from(
+    new Set(
+      roomPlacements
+        .filter(r => r.box.side === 'right')
+        .map(r => cleanBlockTitle(r.dept.location.building) || r.dept.location.wing)
+        .filter(Boolean)
+    )
+  );
+  const leftWingRaw = leftBuildings.join(' & ') || (hi ? 'बायाँ विंग' : 'LEFT CORRIDOR');
+  const rightWingRaw = rightBuildings.join(' & ') || (hi ? 'दायाँ विंग' : 'RIGHT CORRIDOR');
+  const leftWingHeading = (leftWingRaw.length > 26 ? `${leftWingRaw.slice(0, 25)}…` : leftWingRaw).toUpperCase();
+  const rightWingHeading = (rightWingRaw.length > 26 ? `${rightWingRaw.slice(0, 25)}…` : rightWingRaw).toUpperCase();
+
+  const selectedWaitRange = selectedStats
+    ? selectedStats.isClosed
+      ? hi
+        ? 'बंद'
+        : 'Closed'
+      : formatWaitRange(selectedStats.waitMinutes)
+    : 'Immediate (< 3 min)';
+
   return (
-    <div className="bg-white text-slate-900 rounded-3xl border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5 relative overflow-hidden">
-      
-      {/* Top Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-        <div className="flex items-center gap-3">
-          {onClose && (
-            <button
-              onClick={onClose}
-              className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back</span>
-            </button>
-          )}
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-              <Compass className="w-5 h-5 text-blue-600" />
-              <span>Hospital Indoor Wayfinding & Blueprint</span>
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Architectural floor plan with live walking paths and real-time room queues.
+    <div className="space-y-4 sm:space-y-5">
+      {/* 1. ARCHITECTURAL 2D FLOOR PLAN CONTAINER */}
+      <section
+        aria-label="2D hospital architectural floor map"
+        className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] shadow-[0_1px_3px_rgba(15,23,42,0.04)] p-4 sm:p-6 space-y-4"
+      >
+        {/* Top Floor Title & Floor Selector Tabs */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <Compass className="w-5 h-5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.75} />
+              <h2 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)] tracking-[-0.015em] leading-[1.2] text-balance">
+                {hi ? '2D अस्पताल फ्लोर प्लान मैप' : '2D Hospital Floor Plan'}
+              </h2>
+            </div>
+            <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-[1.5] max-w-prose">
+              {currentHospital.name} · {currentHospital.address}
             </p>
+            <p className="text-[11px] sm:text-xs text-[var(--text-secondary)] leading-[1.45] max-w-prose">
+              {campusMeta.campusOverview} {currentHospital.opdTimings ? `(${currentHospital.opdTimings})` : ''}
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label={hi ? 'फ्लोर चुनें' : 'Select floor'}
+            className="grid grid-cols-2 sm:inline-flex sm:flex-wrap items-center gap-1.5 p-1 rounded-[10px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] w-full lg:w-auto"
+          >
+            {availableFloors.map(floor => {
+              const roomCount = departments.filter(d => d.location.floor === floor).length;
+              const isSelectedFloor = activeFloor === floor;
+              const hasNextStopOnFloor = upNextStep?.location.floor === floor;
+
+              return (
+                <button
+                  key={floor}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelectedFloor}
+                  onClick={() => handleSelectFloor(floor)}
+                  className={`min-h-[44px] sm:min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-[8px] text-xs font-semibold whitespace-nowrap inline-flex items-center justify-between sm:justify-start gap-1.5 transition-colors duration-150 cursor-pointer ${
+                    isSelectedFloor
+                      ? 'bg-[var(--sidebar-bg)] text-white'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]'
+                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{floor}</span>
+                    {hasNextStopOnFloor && (
+                      <span
+                        aria-label={hi ? 'अगला कमरा इस फ्लोर पर है' : 'Next step on this floor'}
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          isSelectedFloor ? 'bg-[var(--footer-accent)]' : 'bg-[var(--accent-primary)]'
+                        }`}
+                      />
+                    )}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-semibold tabular-nums shrink-0 ${
+                      isSelectedFloor
+                        ? 'bg-white/15 text-white'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-subtle)]'
+                    }`}
+                  >
+                    {roomCount}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Floor Level Selector Tabs (Realistic Floor Navigation) */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl text-xs overflow-x-auto max-w-full">
-          {(['Ground Floor', '1st Floor', '2nd Floor', 'Basement 1'] as const).map(f => {
-            const count = getFloorRoomCount(f);
-            const isTargetFloor = upNextStep?.location.floor === f;
-
-            return (
+        {/* Active Walking Route Shortcut Bar */}
+        {upNextStep && (
+          <div className="rounded-[8px] bg-[var(--accent-subtle)]/55 border border-[var(--accent-primary)]/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Navigation className="w-4 h-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.75} />
+              <span className="text-[var(--text-primary)] font-medium leading-[1.4]">
+                {hi ? 'आपका अगला कमरा:' : 'Walking route to:'}{' '}
+                <strong className="font-semibold text-[var(--accent-primary)]">
+                  {upNextStep.location.room} · {upNextStep.location.floor}
+                </strong>{' '}
+                <span className="text-[var(--text-secondary)]">({upNextStep.testName})</span>
+              </span>
+            </div>
+            {upNextStep.location.floor !== activeFloor && (
               <button
-                key={f}
-                onClick={() => {
-                  setActiveFloor(f);
-                  const firstDeptOnFloor = departments.find(d => d.location.floor === f);
-                  if (firstDeptOnFloor) setSelectedDeptId(firstDeptOnFloor.id);
-                }}
-                className={`px-3 py-1.5 rounded-xl whitespace-nowrap transition-all font-bold flex items-center gap-1.5 ${
-                  activeFloor === f
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                }`}
+                type="button"
+                onClick={() => handleSelectFloor(upNextStep.location.floor)}
+                className="min-h-[36px] px-3 py-1 rounded-[6px] bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white text-xs font-semibold transition-colors duration-150 cursor-pointer shrink-0"
               >
-                <span>{f}</span>
-                {isTargetFloor && (
-                  <span className={`w-2 h-2 rounded-full ${activeFloor === f ? 'bg-amber-300 animate-ping' : 'bg-blue-500'}`} />
-                )}
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-md ${activeFloor === f ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'}`}>
-                  {count} labs
-                </span>
+                {hi ? 'मेरे कमरे वाले फ्लोर पर जाएं' : 'Go to my room floor'}
               </button>
-            );
-          })}
+            )}
+          </div>
+        )}
+
+        {/* GENUINE 2D ARCHITECTURAL CAD FLOOR PLAN SVG (Daylight Blueprint Paper · Structural Walls · Corridor · Doors · Walking Path) */}
+        <div className="sm:hidden flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)]">
+          <span>{hi ? 'पूरा 2D नक्शा देखने के लिए दाएं-बाएं स्क्रॉल करें' : 'Swipe sideways to inspect both wings'}</span>
+          <span>↔</span>
         </div>
-      </div>
+        <div className="rounded-[8px] border border-[var(--border-default)] bg-[var(--bg-surface-subtle)] p-2 sm:p-3 overflow-x-auto">
+          <div className="min-w-[540px] sm:min-w-0">
+            <svg
+              viewBox="0 0 760 480"
+              className="w-full h-auto block select-none"
+              role="img"
+              aria-label={`${currentHospital.shortName} ${activeFloor} 2D architectural floor plan`}
+            >
+              <defs>
+                <pattern id="cadGridFine" width="20" height="20" patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 20 0 L 0 0 0 20"
+                    fill="none"
+                    stroke="var(--border-subtle)"
+                    strokeWidth="0.6"
+                    opacity="0.55"
+                  />
+                </pattern>
+                <pattern id="cadGridMajor" width="80" height="80" patternUnits="userSpaceOnUse">
+                  <rect width="80" height="80" fill="url(#cadGridFine)" />
+                  <path
+                    d="M 80 0 L 0 0 0 80"
+                    fill="none"
+                    stroke="var(--border-default)"
+                    strokeWidth="1"
+                    opacity="0.7"
+                  />
+                </pattern>
+                <marker
+                  id="routeArrowHead"
+                  viewBox="0 0 10 10"
+                  refX="7"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 1 2 L 8 5 L 1 8 z" fill="var(--accent-primary)" />
+                </marker>
+                {roomPlacements.map(({ dept, box }) => (
+                  <clipPath key={`clip-${dept.id}`} id={`clip-${dept.id}`}>
+                    <rect x={box.x + 8} y={box.y + 8} width={box.w - 16} height={box.h - 16} />
+                  </clipPath>
+                ))}
+              </defs>
 
-      {/* SVG Architectural Floor Plan Canvas (viewBox="0 0 920 480") */}
-      <div className="relative w-full bg-slate-900 rounded-2xl border border-slate-800 p-2 sm:p-4 select-none overflow-hidden shadow-lg">
-        <svg 
-          viewBox="0 0 920 480" 
-          className="w-full h-auto max-h-[460px] drop-shadow-md"
-          preserveAspectRatio="xMidYMid meet"
-        >
-          {/* Subtle Blueprint Grid Pattern */}
-          <defs>
-            <pattern id="blueprintGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" strokeWidth="1" opacity="0.6" />
-            </pattern>
-            {/* Animated Walking Dots */}
-            <linearGradient id="walkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#2563eb" />
-            </linearGradient>
-          </defs>
+              {/* Paper Sheet Backdrop */}
+              <rect x="0" y="0" width="760" height="480" fill="var(--bg-surface)" />
+              <rect x="16" y="16" width="728" height="448" fill="url(#cadGridMajor)" />
 
-          {/* Background Outer Floor Foundation */}
-          <rect x="10" y="10" width="900" height="460" rx="24" fill="#0f172a" stroke="#334155" strokeWidth="2" />
-          <rect x="10" y="10" width="900" height="460" rx="24" fill="url(#blueprintGrid)" />
+              {/* Wing / Blueprint Architectural Header Labels */}
+              <text
+                x="158"
+                y="26"
+                fill="var(--text-secondary)"
+                fontSize="11"
+                fontWeight="700"
+                textAnchor="middle"
+                letterSpacing="1.4"
+              >
+                {leftWingHeading}
+              </text>
+              <text
+                x="380"
+                y="26"
+                fill="var(--text-secondary)"
+                fontSize="11"
+                fontWeight="700"
+                textAnchor="middle"
+                letterSpacing="1.4"
+              >
+                {hi ? 'मुख्य गलियारा' : 'MAIN CORRIDOR'}
+              </text>
+              <text
+                x="602"
+                y="26"
+                fill="var(--text-secondary)"
+                fontSize="11"
+                fontWeight="700"
+                textAnchor="middle"
+                letterSpacing="1.4"
+              >
+                {rightWingHeading}
+              </text>
 
-          {/* Central Main Walking Hallway / Corridor */}
-          <rect x="360" y="30" width="200" height="420" rx="16" fill="#1e293b" stroke="#334155" strokeWidth="1.5" strokeDasharray="6 4" />
-          <text x="460" y="55" fill="#64748b" fontSize="11" fontWeight="700" textAnchor="middle" letterSpacing="2">
-            CENTRAL CORRIDOR
-          </text>
-
-          {/* Central Elevator Bank */}
-          <g transform="translate(390, 80)">
-            <rect width="140" height="85" rx="14" fill="#0f172a" stroke="#475569" strokeWidth="2" />
-            <text x="70" y="35" fill="#94a3b8" fontSize="18" textAnchor="middle">🛗</text>
-            <text x="70" y="55" fill="#f8fafc" fontSize="11" fontWeight="bold" textAnchor="middle">
-              Central Elevators
-            </text>
-            <text x="70" y="70" fill="#64748b" fontSize="9" textAnchor="middle">
-              Connects to B1, G, 1F, 2F
-            </text>
-          </g>
-
-          {/* Restrooms & Water Point */}
-          <g transform="translate(390, 185)">
-            <rect width="140" height="60" rx="12" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-            <text x="70" y="28" fill="#94a3b8" fontSize="14" textAnchor="middle">🚻 💧</text>
-            <text x="70" y="46" fill="#94a3b8" fontSize="10" fontWeight="bold" textAnchor="middle">
-              Restrooms & Drinking Water
-            </text>
-          </g>
-
-          {/* ============================================================== */}
-          {/* FLOOR SPECIFIC ARCHITECTURAL ROOM LAYOUTS                     */}
-          {/* ============================================================== */}
-
-          {/* 1. GROUND FLOOR */}
-          {activeFloor === 'Ground Floor' && (
-            <>
-              {/* Main Reception & Check-in Desk (Start Point) */}
-              <g transform="translate(380, 275)">
-                <rect width="160" height="120" rx="16" fill="#172554" stroke="#2563eb" strokeWidth="2" />
-                <text x="80" y="38" fill="#60a5fa" fontSize="20" textAnchor="middle">🏥</text>
-                <text x="80" y="65" fill="#ffffff" fontSize="12" fontWeight="bold" textAnchor="middle">
-                  Main Reception Desk
-                </text>
-                <text x="80" y="82" fill="#93c5fd" fontSize="9" fontWeight="bold" textAnchor="middle">
-                  OPD Registration & Triage
-                </text>
-                {/* You are here marker */}
-                <rect x="25" y="92" width="110" height="18" rx="9" fill="#2563eb" />
-                <text x="80" y="105" fill="#ffffff" fontSize="9" fontWeight="900" textAnchor="middle">
-                  📍 YOU ARE HERE
-                </text>
-              </g>
-
-              {/* Room G-102: Blood Collection / Phlebotomy (East Wing Top) */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-pathology');
-                const stats = deptStats.find(s => s.dept.id === 'dept-pathology');
-                const isSelected = selectedDeptId === 'dept-pathology';
-                const isTarget = upNextStep?.departmentId === 'dept-pathology';
-                const isDone = selectedPatient?.completedTests.includes('test-cbc');
-
-                return (
-                  <g 
-                    transform="translate(40, 60)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-pathology')}
-                  >
-                    <rect 
-                      width="300" 
-                      height="170" 
-                      rx="18" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
-                    />
-                    {/* Doorway to Corridor */}
-                    <rect x="290" y="65" width="15" height="40" fill="#1e293b" />
-
-                    {/* Room Header Pill */}
-                    <rect x="20" y="20" width="120" height="22" rx="11" fill="#ef4444" fillOpacity="0.2" stroke="#ef4444" />
-                    <text x="80" y="35" fill="#fca5a5" fontSize="10" fontWeight="bold" textAnchor="middle">
-                      ROOM G-102 • EAST
-                    </text>
-
-                    {isDone ? (
-                      <g transform="translate(200, 20)">
-                        <rect width="80" height="22" rx="11" fill="#065f46" stroke="#10b981" />
-                        <text x="40" y="35" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
-                        </text>
-                      </g>
-                    ) : isTarget ? (
-                      <g transform="translate(180, 20)">
-                        <rect width="100" height="22" rx="11" fill="#78350f" stroke="#f59e0b" />
-                        <text x="50" y="35" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
-
-                    {/* Room Title */}
-                    <text x="20" y="75" fill="#ffffff" fontSize="14" fontWeight="bold">
-                      {dept?.name || 'Blood Sample Collection'}
-                    </text>
-                    <text x="20" y="95" fill="#94a3b8" fontSize="11">
-                      Phlebotomy Bay • CBC, Serum & Lipid
-                    </text>
-
-                    {/* Live Queue Pill */}
-                    <rect x="20" y="115" width="260" height="34" rx="12" fill="#1e293b" />
-                    <text x="35" y="136" fill="#cbd5e1" fontSize="11" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="260" y="136" fill="#38bdf8" fontSize="11" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 5} mins
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* Room G-106: Biochemistry & Metabolic Wing (East Wing Bottom) */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-biochem');
-                const stats = deptStats.find(s => s.dept.id === 'dept-biochem');
-                const isSelected = selectedDeptId === 'dept-biochem';
-                const isTarget = upNextStep?.departmentId === 'dept-biochem';
-                const isDone = selectedPatient?.completedTests.includes('test-fbs');
-
-                return (
-                  <g 
-                    transform="translate(40, 255)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-biochem')}
-                  >
-                    <rect 
-                      width="300" 
-                      height="170" 
-                      rx="18" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
-                    />
-                    {/* Doorway */}
-                    <rect x="290" y="65" width="15" height="40" fill="#1e293b" />
-
-                    <rect x="20" y="20" width="120" height="22" rx="11" fill="#f59e0b" fillOpacity="0.2" stroke="#f59e0b" />
-                    <text x="80" y="35" fill="#fde68a" fontSize="10" fontWeight="bold" textAnchor="middle">
-                      ROOM G-106 • EAST
-                    </text>
-
-                    {isDone ? (
-                      <g transform="translate(200, 20)">
-                        <rect width="80" height="22" rx="11" fill="#065f46" stroke="#10b981" />
-                        <text x="40" y="35" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
-                        </text>
-                      </g>
-                    ) : isTarget ? (
-                      <g transform="translate(180, 20)">
-                        <rect width="100" height="22" rx="11" fill="#78350f" stroke="#f59e0b" />
-                        <text x="50" y="35" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
-
-                    <text x="20" y="75" fill="#ffffff" fontSize="14" fontWeight="bold">
-                      {dept?.name || 'Biochemistry & Metabolic'}
-                    </text>
-                    <text x="20" y="95" fill="#94a3b8" fontSize="11">
-                      Fasting Glucose, HbA1c & Profiles
-                    </text>
-
-                    <rect x="20" y="115" width="260" height="34" rx="12" fill="#1e293b" />
-                    <text x="35" y="136" fill="#cbd5e1" fontSize="11" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="260" y="136" fill="#38bdf8" fontSize="11" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 6} mins
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* Room G-215: Ultrasonography & Doppler Suite (West Wing Top) */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-ultrasound');
-                const stats = deptStats.find(s => s.dept.id === 'dept-ultrasound');
-                const isSelected = selectedDeptId === 'dept-ultrasound';
-                const isTarget = upNextStep?.departmentId === 'dept-ultrasound';
-                const isDone = selectedPatient?.completedTests.includes('test-usg-abdomen');
-
-                return (
-                  <g 
-                    transform="translate(580, 60)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-ultrasound')}
-                  >
-                    <rect 
-                      width="300" 
-                      height="170" 
-                      rx="18" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
-                    />
-                    {/* Doorway */}
-                    <rect x="-5" y="65" width="15" height="40" fill="#1e293b" />
-
-                    <rect x="20" y="20" width="120" height="22" rx="11" fill="#10b981" fillOpacity="0.2" stroke="#10b981" />
-                    <text x="80" y="35" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle">
-                      ROOM G-215 • WEST
-                    </text>
-
-                    {isDone ? (
-                      <g transform="translate(200, 20)">
-                        <rect width="80" height="22" rx="11" fill="#065f46" stroke="#10b981" />
-                        <text x="40" y="35" fill="#a7f3d0" fontSize="10" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
-                        </text>
-                      </g>
-                    ) : isTarget ? (
-                      <g transform="translate(180, 20)">
-                        <rect width="100" height="22" rx="11" fill="#78350f" stroke="#f59e0b" />
-                        <text x="50" y="35" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
-
-                    <text x="20" y="75" fill="#ffffff" fontSize="14" fontWeight="bold">
-                      {dept?.name || 'Ultrasonography Suite'}
-                    </text>
-                    <text x="20" y="95" fill="#94a3b8" fontSize="11">
-                      Whole Abdomen & Pelvic USG
-                    </text>
-
-                    <rect x="20" y="115" width="260" height="34" rx="12" fill="#1e293b" />
-                    <text x="35" y="136" fill="#cbd5e1" fontSize="11" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="260" y="136" fill="#38bdf8" fontSize="11" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 12} mins
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* Patient Waiting Lounge (West Wing Bottom) */}
-              <g transform="translate(580, 255)">
-                <rect width="300" height="170" rx="18" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-                <rect x="-5" y="65" width="15" height="40" fill="#1e293b" />
-                <rect x="20" y="20" width="130" height="22" rx="11" fill="#334155" />
-                <text x="85" y="35" fill="#cbd5e1" fontSize="10" fontWeight="bold" textAnchor="middle">
-                  CENTRAL LOUNGE
-                </text>
-                <text x="20" y="75" fill="#ffffff" fontSize="14" fontWeight="bold">
-                  Diagnostic Waiting Area
-                </text>
-                <text x="20" y="95" fill="#94a3b8" fontSize="11">
-                  Chime Audio & Digital Screen Displays
-                </text>
-                <rect x="20" y="115" width="260" height="34" rx="12" fill="#1e293b" />
-                <text x="35" y="136" fill="#94a3b8" fontSize="11">
-                  Seating capacity: 40 seats • Air conditioned
+              {/* North Compass Symbol (Top Right Corner) */}
+              <g transform="translate(718, 22)" aria-hidden="true">
+                <circle cx="0" cy="0" r="10" fill="var(--bg-surface)" stroke="var(--border-input)" strokeWidth="1.2" />
+                <path d="M 0 -6 L 3 2 L 0 0 L -3 2 Z" fill="var(--sidebar-bg)" />
+                <text x="0" y="9" fill="var(--text-secondary)" fontSize="7" fontWeight="700" textAnchor="middle">
+                  N
                 </text>
               </g>
 
-              {/* Animated Walking Path from Reception to Target Room */}
-              {upNextStep?.departmentId === 'dept-ultrasound' && (
-                <path 
-                  d="M 460 300 L 460 145 L 575 145" 
-                  fill="none" 
-                  stroke="url(#walkGrad)" 
-                  strokeWidth="4" 
-                  strokeDasharray="8 6" 
-                  strokeLinecap="round"
-                  className="animate-pulse"
+              {/* Central Public Hallway / Corridor Slab */}
+              <rect
+                x="292"
+                y="36"
+                width="176"
+                height="418"
+                fill="var(--bg-surface-subtle)"
+              />
+              {/* Subtle corridor centerline guide */}
+              <line
+                x1="380"
+                y1="145"
+                x2="380"
+                y2="345"
+                stroke="var(--border-input)"
+                strokeWidth="1"
+                strokeDasharray="4 4"
+              />
+
+              {/* Central Elevator Shaft & Stairwell Architectural Block (Top of Central Corridor) */}
+              <g transform="translate(310, 48)">
+                {/* Two Elevator Cabins with Architectural Cross-Bracing */}
+                <rect
+                  x="0"
+                  y="0"
+                  width="46"
+                  height="42"
+                  fill="var(--bg-surface)"
+                  stroke="var(--sidebar-bg)"
+                  strokeWidth="2"
                 />
-              )}
-              {upNextStep?.departmentId === 'dept-pathology' && (
-                <path 
-                  d="M 460 300 L 460 145 L 345 145" 
-                  fill="none" 
-                  stroke="url(#walkGrad)" 
-                  strokeWidth="4" 
-                  strokeDasharray="8 6" 
-                  strokeLinecap="round"
-                  className="animate-pulse"
-                />
-              )}
-              {upNextStep?.departmentId === 'dept-biochem' && (
-                <path 
-                  d="M 460 320 L 460 340 L 345 340" 
-                  fill="none" 
-                  stroke="url(#walkGrad)" 
-                  strokeWidth="4" 
-                  strokeDasharray="8 6" 
-                  strokeLinecap="round"
-                  className="animate-pulse"
-                />
-              )}
-            </>
-          )}
+                <line x1="0" y1="0" x2="46" y2="42" stroke="var(--border-input)" strokeWidth="1" />
+                <line x1="46" y1="0" x2="0" y2="42" stroke="var(--border-input)" strokeWidth="1" />
+                <text x="23" y="25" fill="var(--sidebar-bg)" fontSize="9" fontWeight="700" textAnchor="middle">
+                  LIFT 1
+                </text>
 
-          {/* 2. 1ST FLOOR */}
-          {activeFloor === '1st Floor' && (
-            <>
-              {/* Room 104-A: Cardiology Diagnostic Suite (ECG) */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-cardio');
-                const stats = deptStats.find(s => s.dept.id === 'dept-cardio');
-                const isSelected = selectedDeptId === 'dept-cardio';
-                const isTarget = upNextStep?.departmentId === 'dept-cardio';
-                const isDone = selectedPatient?.completedTests.includes('test-ecg');
+                <rect
+                  x="50"
+                  y="0"
+                  width="46"
+                  height="42"
+                  fill="var(--bg-surface)"
+                  stroke="var(--sidebar-bg)"
+                  strokeWidth="2"
+                />
+                <line x1="50" y1="0" x2="96" y2="42" stroke="var(--border-input)" strokeWidth="1" />
+                <line x1="96" y1="0" x2="50" y2="42" stroke="var(--border-input)" strokeWidth="1" />
+                <text x="73" y="25" fill="var(--sidebar-bg)" fontSize="9" fontWeight="700" textAnchor="middle">
+                  LIFT 2
+                </text>
+
+                {/* Architectural Staircase Treads */}
+                <rect
+                  x="102"
+                  y="0"
+                  width="38"
+                  height="42"
+                  fill="var(--bg-surface)"
+                  stroke="var(--sidebar-bg)"
+                  strokeWidth="2"
+                />
+                <line x1="102" y1="8" x2="140" y2="8" stroke="var(--border-input)" strokeWidth="1" />
+                <line x1="102" y1="16" x2="140" y2="16" stroke="var(--border-input)" strokeWidth="1" />
+                <line x1="102" y1="24" x2="140" y2="24" stroke="var(--border-input)" strokeWidth="1" />
+                <line x1="102" y1="32" x2="140" y2="32" stroke="var(--border-input)" strokeWidth="1" />
+                <text x="121" y="39" fill="var(--text-secondary)" fontSize="7" fontWeight="700" textAnchor="middle">
+                  STAIRS
+                </text>
+
+                <text x="70" y="58" fill="var(--text-primary)" fontSize="11" fontWeight="700" textAnchor="middle">
+                  {hi ? 'सेंट्रल लिफ्ट व सीढ़ियाँ' : 'Central Lifts & Stairs'}
+                </text>
+                {!isGroundFloor && (
+                  <g transform="translate(28, 66)">
+                    <rect width="84" height="18" rx="4" fill="var(--sidebar-bg)" />
+                    <text x="42" y="12" fill="#FFFFFF" fontSize="9" fontWeight="700" textAnchor="middle">
+                      {hi ? 'यहाँ से बाहर आएं' : 'EXIT LIFT HERE'}
+                    </text>
+                  </g>
+                )}
+              </g>
+
+              {/* Ancillary Hallway Bench / Nurse Station Block on Floors with <= 2 rooms */}
+              {roomPlacements.length <= 2 && (
+                <>
+                  {/* Left Bottom Waiting Bench Zone */}
+                  <g transform="translate(24, 304)">
+                    <rect
+                      x="0"
+                      y="0"
+                      width="268"
+                      height="150"
+                      fill="var(--bg-surface-subtle)"
+                      stroke="var(--sidebar-bg)"
+                      strokeWidth="2"
+                    />
+                    {/* Corridor doorway cutout */}
+                    <rect x="264" y="54" width="8" height="36" fill="var(--bg-surface-subtle)" />
+                    <path
+                      d="M 268 54 A 34 34 0 0 0 234 88"
+                      fill="none"
+                      stroke="var(--border-input-hover)"
+                      strokeWidth="1.2"
+                      strokeDasharray="3 2"
+                    />
+                    <line x1="268" y1="54" x2="234" y2="54" stroke="var(--sidebar-bg)" strokeWidth="1.5" />
+                    {/* Architectural seating lines */}
+                    <rect x="34" y="42" width="180" height="16" rx="2" fill="var(--bg-surface)" stroke="var(--border-input)" strokeWidth="1.2" />
+                    <rect x="34" y="66" width="180" height="16" rx="2" fill="var(--bg-surface)" stroke="var(--border-input)" strokeWidth="1.2" />
+                    <text x="34" y="106" fill="var(--text-primary)" fontSize="13" fontWeight="700">
+                      {hi ? 'मरीज प्रतीक्षा क्षेत्र' : 'Patient Waiting Seating'}
+                    </text>
+                    <text x="34" y="124" fill="var(--text-secondary)" fontSize="11">
+                      {hi ? 'डिजिटल टोकन स्क्रीन के सामने' : 'Near audio announcement & display'}
+                    </text>
+                  </g>
+
+                  {/* Right Bottom Floor Nurse & Desk Zone */}
+                  <g transform="translate(468, 304)">
+                    <rect
+                      x="0"
+                      y="0"
+                      width="268"
+                      height="150"
+                      fill="var(--bg-surface-subtle)"
+                      stroke="var(--sidebar-bg)"
+                      strokeWidth="2"
+                    />
+                    <rect x="-4" y="54" width="8" height="36" fill="var(--bg-surface-subtle)" />
+                    <path
+                      d="M 0 54 A 34 34 0 0 1 34 88"
+                      fill="none"
+                      stroke="var(--border-input-hover)"
+                      strokeWidth="1.2"
+                      strokeDasharray="3 2"
+                    />
+                    <line x1="0" y1="54" x2="34" y2="54" stroke="var(--sidebar-bg)" strokeWidth="1.5" />
+                    {/* L-shaped Desk Counter Plan */}
+                    <path
+                      d="M 44 40 L 188 40 L 188 64 L 68 64 L 68 88 L 44 88 Z"
+                      fill="var(--bg-surface)"
+                      stroke="var(--sidebar-bg)"
+                      strokeWidth="1.5"
+                    />
+                    <text x="44" y="112" fill="var(--text-primary)" fontSize="13" fontWeight="700">
+                      {hi ? `${activeFloor} सहायता डेस्क` : `${activeFloor} Care Desk`}
+                    </text>
+                    <text x="44" y="130" fill="var(--text-secondary)" fontSize="11">
+                      {hi ? 'मदद व दिशा पूछने का काउंटर' : 'Nursing station & token help'}
+                    </text>
+                  </g>
+                </>
+              )}
+
+              {/* Bottom Reception / Main Entry Counter in Central Corridor */}
+              <g transform="translate(310, 354)">
+                <rect
+                  x="0"
+                  y="0"
+                  width="140"
+                  height="88"
+                  rx="4"
+                  fill={isGroundFloor ? 'var(--accent-subtle)' : 'var(--bg-surface)'}
+                  stroke={isGroundFloor ? 'var(--accent-primary)' : 'var(--sidebar-bg)'}
+                  strokeWidth="2"
+                />
+                {/* Desk Counter Arc */}
+                <path
+                  d="M 22 24 L 118 24 L 118 38 L 22 38 Z"
+                  fill="var(--bg-surface)"
+                  stroke="var(--sidebar-bg)"
+                  strokeWidth="1.4"
+                />
+                <text x="70" y="56" fill="var(--sidebar-bg)" fontSize="11.5" fontWeight="700" textAnchor="middle">
+                  {isGroundFloor ? campusMeta.entryGateLabel : hi ? 'फ्लोर रिसेप्शन' : 'Floor Help Desk'}
+                </text>
+                {isGroundFloor && (
+                  <g transform="translate(18, 64)">
+                    <rect width="104" height="18" rx="4" fill="var(--accent-primary)" />
+                    <text x="52" y="12" fill="#FFFFFF" fontSize="8.5" fontWeight="700" textAnchor="middle">
+                      {hi ? 'प्रवेश द्वार · यहाँ से चलें' : 'OPD ENTRY · START'}
+                    </text>
+                  </g>
+                )}
+              </g>
+
+              {/* REAL DATA-DRIVEN ROOM CHAMBERS WITH SHARED WALLS & DOOR SWINGS */}
+              {roomPlacements.map(({ dept, box }) => {
+                const stats = deptStatsMap.get(dept.id);
+                const waitingCount = stats?.waitingCount ?? 0;
+                const isClosed = stats?.isClosed ?? false;
+                const waitShort = isClosed
+                  ? hi
+                    ? 'बंद'
+                    : 'Closed'
+                  : waitingCount === 0
+                    ? hi
+                      ? 'तुरंत'
+                      : 'Immediate'
+                    : formatWaitRange(stats?.waitMinutes ?? 0).replace('Approx. ', '');
+
+                const pillStyle = getQueuePillStyle(waitingCount, isClosed, hi);
+                const isSelected = selectedDept?.id === dept.id;
+                const isTargetNext = upNextStep?.departmentId === dept.id;
+                const pendingStep = patientPendingDepts.get(dept.id);
+                const isDone = !pendingStep && patientDoneDepts.has(dept.id);
+
+                const [titleLine1, titleLine2] = wrapSvgLines(dept.name, 22);
+                const doorGapX = box.side === 'left' ? box.x + box.w - 3 : box.x - 3;
+                const doorWallX = box.side === 'left' ? box.x + box.w : box.x;
+
+                const chamberFill = isTargetNext
+                  ? 'var(--accent-subtle)'
+                  : isDone
+                    ? 'var(--status-success-bg)'
+                    : 'var(--bg-surface)';
 
                 return (
-                  <g 
-                    transform="translate(40, 100)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-cardio')}
+                  <g
+                    key={dept.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    aria-label={`${dept.location.room} ${dept.name}, ${pillStyle.label}`}
+                    onClick={() => setSelectedDeptId(dept.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedDeptId(dept.id);
+                      }
+                    }}
+                    className="cursor-pointer focus:outline-none"
                   >
-                    <rect 
-                      width="310" 
-                      height="260" 
-                      rx="20" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
+                    {/* Structural Chamber Floor & Shared Walls */}
+                    <rect
+                      x={box.x}
+                      y={box.y}
+                      width={box.w}
+                      height={box.h}
+                      fill={chamberFill}
+                      stroke={isSelected ? 'var(--accent-primary)' : 'var(--sidebar-bg)'}
+                      strokeWidth={isSelected ? 3.5 : 2}
                     />
-                    <rect x="300" y="110" width="15" height="40" fill="#1e293b" />
 
-                    <rect x="25" y="25" width="140" height="24" rx="12" fill="#2563eb" fillOpacity="0.2" stroke="#2563eb" />
-                    <text x="95" y="41" fill="#93c5fd" fontSize="11" fontWeight="bold" textAnchor="middle">
-                      ROOM 104-A • 1ST FLOOR
-                    </text>
+                    {/* Selection Accent Border Highlight Inset */}
+                    {isSelected && (
+                      <rect
+                        x={box.x + 3}
+                        y={box.y + 3}
+                        width={box.w - 6}
+                        height={box.h - 6}
+                        fill="none"
+                        stroke="var(--accent-primary)"
+                        strokeWidth="1.5"
+                        opacity="0.55"
+                      />
+                    )}
 
-                    {isDone ? (
-                      <g transform="translate(200, 25)">
-                        <rect width="85" height="24" rx="12" fill="#065f46" stroke="#10b981" />
-                        <text x="42" y="41" fill="#a7f3d0" fontSize="11" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
+                    {/* Architectural Door Opening Cutout along Corridor Wall */}
+                    <rect
+                      x={doorGapX}
+                      y={box.doorY - 20}
+                      width="6"
+                      height="40"
+                      fill={chamberFill}
+                    />
+                    {/* Hinged Door Leaf & Quarter-Circle Architectural Swing Arc */}
+                    {box.side === 'left' ? (
+                      <>
+                        <line
+                          x1={doorWallX}
+                          y1={box.doorY - 20}
+                          x2={doorWallX - 32}
+                          y2={box.doorY - 20}
+                          stroke="var(--sidebar-bg)"
+                          strokeWidth="1.8"
+                        />
+                        <path
+                          d={`M ${doorWallX - 32} ${box.doorY - 20} A 32 32 0 0 0 ${doorWallX} ${box.doorY + 12}`}
+                          fill="none"
+                          stroke="var(--border-input-hover)"
+                          strokeWidth="1.2"
+                          strokeDasharray="3 2"
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <line
+                          x1={doorWallX}
+                          y1={box.doorY - 20}
+                          x2={doorWallX + 32}
+                          y2={box.doorY - 20}
+                          stroke="var(--sidebar-bg)"
+                          strokeWidth="1.8"
+                        />
+                        <path
+                          d={`M ${doorWallX + 32} ${box.doorY - 20} A 32 32 0 0 1 ${doorWallX} ${box.doorY + 12}`}
+                          fill="none"
+                          stroke="var(--border-input-hover)"
+                          strokeWidth="1.2"
+                          strokeDasharray="3 2"
+                        />
+                      </>
+                    )}
+
+                    {/* Chamber Content Safely Clipped Inside Room Walls */}
+                    <g clipPath={`url(#clip-${dept.id})`}>
+                      {/* Room Number Tag */}
+                      <text
+                        x={box.x + 16}
+                        y={box.y + 34}
+                        fill="var(--sidebar-bg)"
+                        fontSize="18"
+                        fontWeight="800"
+                      >
+                        {dept.location.room}
+                      </text>
+
+                      {/* Target / Completed Status Badge in Corner */}
+                      {isTargetNext ? (
+                        <g transform={`translate(${box.x + box.w - 104}, ${box.y + 16})`}>
+                          <rect
+                            width="88"
+                            height="24"
+                            rx="4"
+                            fill="var(--accent-primary)"
+                          />
+                          <text
+                            x="44"
+                            y="16"
+                            fill="#FFFFFF"
+                            fontSize="10.5"
+                            fontWeight="700"
+                            textAnchor="middle"
+                          >
+                            {hi ? 'अगला कदम' : 'NEXT STOP'}
+                          </text>
+                        </g>
+                      ) : isDone ? (
+                        <g transform={`translate(${box.x + box.w - 76}, ${box.y + 16})`}>
+                          <rect
+                            width="60"
+                            height="24"
+                            rx="4"
+                            fill="var(--status-success)"
+                          />
+                          <text
+                            x="30"
+                            y="16"
+                            fill="#FFFFFF"
+                            fontSize="10.5"
+                            fontWeight="700"
+                            textAnchor="middle"
+                          >
+                            {hi ? 'पूर्ण' : 'DONE'}
+                          </text>
+                        </g>
+                      ) : null}
+
+                      {/* Room Department Name (2 wrapped lines max) */}
+                      <text
+                        x={box.x + 16}
+                        y={box.y + 68}
+                        fill="var(--text-primary)"
+                        fontSize="15.5"
+                        fontWeight="700"
+                      >
+                        {titleLine1}
+                      </text>
+                      {titleLine2 && (
+                        <text
+                          x={box.x + 16}
+                          y={box.y + 88}
+                          fill="var(--text-primary)"
+                          fontSize="15.5"
+                          fontWeight="700"
+                        >
+                          {titleLine2}
+                        </text>
+                      )}
+
+                      {/* Wing & Block Label (Safely bounded to fit clean inside chamber wall & doorway) */}
+                      <text
+                        x={box.x + 16}
+                        y={box.y + (titleLine2 ? 110 : 92)}
+                        fill="var(--text-secondary)"
+                        fontSize="11"
+                        fontWeight="500"
+                      >
+                        {(() => {
+                          const rawSub = dept.location.wing || dept.location.building || '';
+                          return rawSub.length > 32 ? `${rawSub.slice(0, 31)}…` : rawSub;
+                        })()}
+                      </text>
+
+                      {/* Patient's Test Indicator if Prescribed Here */}
+                      {pendingStep && (
+                        <text
+                          x={box.x + 16}
+                          y={box.y + (titleLine2 ? 132 : 114)}
+                          fill="var(--accent-primary)"
+                          fontSize="12"
+                          fontWeight="700"
+                        >
+                          {hi ? `जांच: ${pendingStep.testName}` : `Your test: ${pendingStep.testName}`}
+                        </text>
+                      )}
+
+                      {/* Bottom Architectural Live Queue Strip */}
+                      <g transform={`translate(${box.x + 16}, ${box.y + box.h - 46})`}>
+                        <rect
+                          width={box.w - 32}
+                          height="32"
+                          rx="6"
+                          fill={pillStyle.fill}
+                          stroke={pillStyle.stroke}
+                          strokeWidth="1.2"
+                        />
+                        <text
+                          x="12"
+                          y="20"
+                          fill={pillStyle.text}
+                          fontSize="13"
+                          fontWeight="700"
+                        >
+                          {pillStyle.label}
+                        </text>
+                        <text
+                          x={box.w - 44}
+                          y="20"
+                          fill="var(--sidebar-bg)"
+                          fontSize="12.5"
+                          fontWeight="700"
+                          textAnchor="end"
+                        >
+                          {waitShort}
                         </text>
                       </g>
-                    ) : isTarget ? (
-                      <g transform="translate(185, 25)">
-                        <rect width="105" height="24" rx="12" fill="#78350f" stroke="#f59e0b" />
-                        <text x="52" y="41" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
+                    </g>
+                  </g>
+                );
+              })}
 
-                    <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                      {dept?.name || 'Cardiology Diagnostic Suite'}
-                    </text>
-                    <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                      12-Lead Digital ECG & Rhythm Analysis
-                    </text>
+              {/* Outer Thick Building Perimeter Structural Wall Outline (Drawn on top of partition seams) */}
+              <rect
+                x="24"
+                y="36"
+                width="712"
+                height="418"
+                fill="none"
+                stroke="var(--sidebar-bg)"
+                strokeWidth="3.5"
+                pointerEvents="none"
+              />
+              {/* Bottom Ground Entrance Gap */}
+              {isGroundFloor && (
+                <g pointerEvents="none">
+                  <rect x="348" y="450" width="64" height="8" fill="var(--bg-surface-subtle)" />
+                  <text
+                    x="380"
+                    y="472"
+                    fill="var(--sidebar-bg)"
+                    fontSize="10"
+                    fontWeight="700"
+                    textAnchor="middle"
+                  >
+                    {hi ? '▲ मुख्य प्रवेश द्वार' : '▲ MAIN ENTRANCE'}
+                  </text>
+                </g>
+              )}
 
-                    <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                    <text x="40" y="175" fill="#cbd5e1" fontSize="12" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="265" y="175" fill="#38bdf8" fontSize="13" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 8} mins
-                    </text>
+              {/* Live Dashed Walking Wayfinding Path from Hub through Exact Corridor Doorway */}
+              {routeTargetPlacement && (() => {
+                const { box } = routeTargetPlacement;
+                const enterX = box.side === 'left' ? box.x + box.w - 14 : box.x + 14;
+                const d = `M ${corridorAxisX} ${startPointY} L ${corridorAxisX} ${box.doorY} L ${enterX} ${box.doorY}`;
+                return (
+                  <g pointerEvents="none">
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="var(--accent-primary)"
+                      strokeWidth="4"
+                      strokeDasharray="7 5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      markerEnd="url(#routeArrowHead)"
+                    />
+                    <circle
+                      cx={corridorAxisX}
+                      cy={startPointY}
+                      r="6"
+                      fill="var(--accent-primary)"
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    />
                   </g>
                 );
               })()}
+            </svg>
+          </div>
+        </div>
 
-              {/* 1st Floor Central Nurse Hub */}
-              <g transform="translate(390, 275)">
-                <rect width="140" height="120" rx="16" fill="#1e293b" stroke="#334155" />
-                <text x="70" y="40" fill="#94a3b8" fontSize="18" textAnchor="middle">👩‍⚕️</text>
-                <text x="70" y="65" fill="#ffffff" fontSize="12" fontWeight="bold" textAnchor="middle">
-                  1st Floor Nurse Hub
-                </text>
-                <text x="70" y="85" fill="#64748b" fontSize="9" textAnchor="middle">
-                  Vitals & Token Screen
-                </text>
-              </g>
+        {/* Crisp Minimal Architectural Key */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-medium text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded-[3px] bg-[var(--accent-subtle)] border-2 border-[var(--accent-primary)] inline-block" />
+            <span>{hi ? 'आपका अगला कदम / रास्ता' : 'Next stop & walking route'}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded-[3px] bg-[var(--bg-surface)] border-2 border-[var(--sidebar-bg)] inline-block" />
+            <span>{hi ? 'दीवार व प्रवेश द्वार' : 'Room walls & corridor doorway'}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3.5 h-3.5 rounded-[3px] bg-[var(--status-success-bg)] border border-[var(--status-success-border)] inline-block" />
+            <span>{hi ? 'पूर्ण जांच' : 'Completed'}</span>
+          </span>
+        </div>
+      </section>
 
-              {/* Room OPD-108: Internal Medicine Consultation */}
-              <g transform="translate(570, 100)">
-                <rect width="310" height="260" rx="20" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-                <rect x="-5" y="110" width="15" height="40" fill="#1e293b" />
-                <rect x="25" y="25" width="140" height="24" rx="12" fill="#334155" />
-                <text x="95" y="41" fill="#cbd5e1" fontSize="11" fontWeight="bold" textAnchor="middle">
-                  OPD-108 • EAST WING
-                </text>
-                <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                  Internal Medicine OPD
-                </text>
-                <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                  Dr. Priya Shenoy (Head of Medicine)
-                </text>
-                <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                <text x="40" y="175" fill="#94a3b8" fontSize="12">
-                  Consultation Chamber • In Session
-                </text>
-              </g>
-
-              {/* Animated Path from Elevators to ECG */}
-              {upNextStep?.departmentId === 'dept-cardio' && (
-                <path 
-                  d="M 460 165 L 460 230 L 350 230" 
-                  fill="none" 
-                  stroke="url(#walkGrad)" 
-                  strokeWidth="4" 
-                  strokeDasharray="8 6" 
-                  strokeLinecap="round"
-                  className="animate-pulse"
-                />
-              )}
-            </>
-          )}
-
-          {/* 3. 2ND FLOOR */}
-          {activeFloor === '2nd Floor' && (
-            <>
-              {/* Room 208: Ophthalmic Diagnostics & Retina Scan */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-ophthalmology');
-                const stats = deptStats.find(s => s.dept.id === 'dept-ophthalmology');
-                const isSelected = selectedDeptId === 'dept-ophthalmology';
-                const isTarget = upNextStep?.departmentId === 'dept-ophthalmology';
-                const isDone = selectedPatient?.completedTests.includes('test-oct-retina');
-
-                return (
-                  <g 
-                    transform="translate(40, 100)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-ophthalmology')}
-                  >
-                    <rect 
-                      width="310" 
-                      height="260" 
-                      rx="20" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
-                    />
-                    <rect x="300" y="110" width="15" height="40" fill="#1e293b" />
-
-                    <rect x="25" y="25" width="140" height="24" rx="12" fill="#4f46e5" fillOpacity="0.2" stroke="#4f46e5" />
-                    <text x="95" y="41" fill="#c7d2fe" fontSize="11" fontWeight="bold" textAnchor="middle">
-                      ROOM 208 • 2ND FLOOR
-                    </text>
-
-                    {isDone ? (
-                      <g transform="translate(200, 25)">
-                        <rect width="85" height="24" rx="12" fill="#065f46" stroke="#10b981" />
-                        <text x="42" y="41" fill="#a7f3d0" fontSize="11" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
-                        </text>
-                      </g>
-                    ) : isTarget ? (
-                      <g transform="translate(185, 25)">
-                        <rect width="105" height="24" rx="12" fill="#78350f" stroke="#f59e0b" />
-                        <text x="52" y="41" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
-
-                    <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                      {dept?.name || 'Ophthalmic Diagnostics'}
-                    </text>
-                    <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                      Digital Fundus & OCT Retinal Scans
-                    </text>
-
-                    <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                    <text x="40" y="175" fill="#cbd5e1" fontSize="12" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="265" y="175" fill="#38bdf8" fontSize="13" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 10} mins
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* Room OPD-204: Doctor Chamber */}
-              <g transform="translate(570, 100)">
-                <rect width="310" height="260" rx="20" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-                <rect x="-5" y="110" width="15" height="40" fill="#1e293b" />
-                <rect x="25" y="25" width="140" height="24" rx="12" fill="#334155" />
-                <text x="95" y="41" fill="#cbd5e1" fontSize="11" fontWeight="bold" textAnchor="middle">
-                  OPD-204 • CENTRAL
-                </text>
-                <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                  Cardiology OPD Doctor Chamber
-                </text>
-                <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                  Dr. Arvind Swaminathan (Consultant)
-                </text>
-                <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                <text x="40" y="175" fill="#94a3b8" fontSize="12">
-                  Final Consultation & Report Sign-Off
-                </text>
-              </g>
-            </>
-          )}
-
-          {/* 4. BASEMENT 1 */}
-          {activeFloor === 'Basement 1' && (
-            <>
-              {/* Room B1-08: Radiology & Digital X-Ray Vault */}
-              {(() => {
-                const dept = departments.find(d => d.id === 'dept-radiology');
-                const stats = deptStats.find(s => s.dept.id === 'dept-radiology');
-                const isSelected = selectedDeptId === 'dept-radiology';
-                const isTarget = upNextStep?.departmentId === 'dept-radiology';
-                const isDone = selectedPatient?.completedTests.includes('test-xray-chest');
-
-                return (
-                  <g 
-                    transform="translate(40, 100)" 
-                    className="cursor-pointer"
-                    onClick={() => setSelectedDeptId('dept-radiology')}
-                  >
-                    <rect 
-                      width="310" 
-                      height="260" 
-                      rx="20" 
-                      fill={isSelected ? '#1e3a8a' : '#0f172a'} 
-                      stroke={isSelected ? '#3b82f6' : isTarget ? '#f59e0b' : isDone ? '#10b981' : '#334155'} 
-                      strokeWidth={isSelected || isTarget ? '3' : '1.5'} 
-                    />
-                    <rect x="300" y="110" width="15" height="40" fill="#1e293b" />
-
-                    <rect x="25" y="25" width="160" height="24" rx="12" fill="#8b5cf6" fillOpacity="0.2" stroke="#8b5cf6" />
-                    <text x="105" y="41" fill="#ddd6fe" fontSize="10" fontWeight="bold" textAnchor="middle">
-                      VAULT B1-08 • LEAD SHIELDED
-                    </text>
-
-                    {isDone ? (
-                      <g transform="translate(200, 25)">
-                        <rect width="85" height="24" rx="12" fill="#065f46" stroke="#10b981" />
-                        <text x="42" y="41" fill="#a7f3d0" fontSize="11" fontWeight="bold" textAnchor="middle">
-                          ✓ DONE
-                        </text>
-                      </g>
-                    ) : isTarget ? (
-                      <g transform="translate(185, 25)">
-                        <rect width="105" height="24" rx="12" fill="#78350f" stroke="#f59e0b" />
-                        <text x="52" y="41" fill="#fde68a" fontSize="10" fontWeight="black" textAnchor="middle">
-                          ⚡ NEXT STOP
-                        </text>
-                      </g>
-                    ) : null}
-
-                    <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                      {dept?.name || 'Digital X-Ray Vault'}
-                    </text>
-                    <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                      Low-Dose Chest PA & Skeletal Radiography
-                    </text>
-
-                    <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                    <text x="40" y="175" fill="#cbd5e1" fontSize="12" fontWeight="bold">
-                      Queue: {stats?.waitingTokens.length || 0} waiting
-                    </text>
-                    <text x="265" y="175" fill="#38bdf8" fontSize="13" fontWeight="black" textAnchor="end">
-                      ~{stats?.waitMins || 7} mins
-                    </text>
-                  </g>
-                );
-              })()}
-
-              {/* CT Scan & Fluoroscopy Suite */}
-              <g transform="translate(570, 100)">
-                <rect width="310" height="260" rx="20" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-                <rect x="-5" y="110" width="15" height="40" fill="#1e293b" />
-                <rect x="25" y="25" width="160" height="24" rx="12" fill="#334155" />
-                <text x="105" y="41" fill="#cbd5e1" fontSize="10" fontWeight="bold" textAnchor="middle">
-                  VAULT B1-12 • RADIOLOGY
-                </text>
-                <text x="25" y="85" fill="#ffffff" fontSize="16" fontWeight="bold">
-                  CT Scan & Imaging Suite
-                </text>
-                <text x="25" y="110" fill="#94a3b8" fontSize="12">
-                  High-Speed 128-Slice Spiral Scanner
-                </text>
-                <rect x="25" y="150" width="260" height="40" rx="14" fill="#1e293b" />
-                <text x="40" y="175" fill="#94a3b8" fontSize="12">
-                  Scheduled inpatient procedures
-                </text>
-              </g>
-
-              {/* Path from Elevator to X-Ray */}
-              {upNextStep?.departmentId === 'dept-radiology' && (
-                <path 
-                  d="M 460 165 L 460 230 L 350 230" 
-                  fill="none" 
-                  stroke="url(#walkGrad)" 
-                  strokeWidth="4" 
-                  strokeDasharray="8 6" 
-                  strokeLinecap="round"
-                  className="animate-pulse"
-                />
-              )}
-            </>
-          )}
-        </svg>
-      </div>
-
-      {/* Dedicated Room Inspection & Turn-by-Turn Wayfinding Deck (Pinned below SVG) */}
+      {/* 2. SELECTED ROOM DETAILS & WALKING DIRECTIONS */}
       {selectedDept && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 shadow-2xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-xs">
-                <MapPin className="w-5 h-5" />
+        <section
+          aria-label="Selected room directions and queue details"
+          className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:p-6 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-[8px] bg-[var(--accent-subtle)] border border-[var(--accent-primary)]/20 text-[var(--accent-primary)] flex items-center justify-center shrink-0">
+                <MapPin className="w-5 h-5" strokeWidth={1.75} />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-[var(--accent-primary)] uppercase tracking-[0.04em] tabular-nums">
                     {selectedDept.location.room}
                   </span>
-                  <span className="text-[10px] font-bold text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
-                    {selectedDept.location.floor} • {selectedDept.location.wing}
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    · {selectedDept.location.building ? `${selectedDept.location.building} · ` : ''}{selectedDept.location.floor} · {selectedDept.location.wing}
                   </span>
+                  {selectedStats && (
+                    <Badge variant={getQueuePillStyle(selectedStats.waitingCount, selectedStats.isClosed, hi).badgeVariant}>
+                      {getQueuePillStyle(selectedStats.waitingCount, selectedStats.isClosed, hi).label}
+                    </Badge>
+                  )}
                 </div>
-                <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                <h3 className="text-base font-bold text-[var(--text-primary)] leading-[1.3] mt-0.5 break-words">
                   {selectedDept.name}
                 </h3>
               </div>
             </div>
 
-            {/* Live Queue & Realistic Wait Time */}
-            <div className="flex items-center gap-3 text-xs">
-              <div className="bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 block text-[9px] uppercase font-bold">Waiting Ahead</span>
-                <span className="font-bold text-slate-900 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{selectedStats?.waitingTokens.length || 0} Patients</span>
-                </span>
+            <div className="flex items-center gap-4 text-xs tabular-nums shrink-0">
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                  {hi ? 'कतार में' : 'In line'}
+                </div>
+                <div className="text-sm font-bold text-[var(--text-primary)] inline-flex items-center gap-1 mt-0.5">
+                  <Users className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>{selectedStats?.waitingCount ?? 0}</span>
+                </div>
               </div>
-              <div className="bg-white px-3.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-                <span className="text-slate-400 block text-[9px] uppercase font-bold">Estimated Wait</span>
-                <span className="font-bold text-blue-600 flex items-center gap-1">
+
+              <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              <div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                  {hi ? 'इंतजार' : 'Est. wait'}
+                </div>
+                <div className="text-sm font-bold text-[var(--accent-primary)] inline-flex items-center gap-1 mt-0.5">
                   <Clock className="w-3.5 h-3.5" />
-                  <span>~{selectedStats?.waitMins || 6} Mins</span>
-                </span>
+                  <span>{selectedWaitRange}</span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Turn-by-Turn Wayfinding & Preparation Instructions */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            {/* Step-by-Step Directions */}
-            <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
-              <div className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
-                <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                <span>Turn-by-Turn Walking Directions:</span>
+            <div className="p-3.5 rounded-[8px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] space-y-1.5">
+              <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Navigation className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>{hi ? 'वहाँ कैसे पहुँचें' : 'Walking Directions'}</span>
               </div>
-              <p className="text-slate-600 leading-relaxed font-medium flex items-start gap-1.5">
-                <CornerDownRight className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  {activeFloor === 'Ground Floor' 
-                    ? `From Main Reception, head straight past the central corridor towards ${selectedDept.location.wing}. Enter ${selectedDept.location.room}.`
-                    : `Take Central Elevators to ${selectedDept.location.floor}. Exit toward ${selectedDept.location.wing} hallway to ${selectedDept.location.room}.`}
-                </span>
+              <p className="text-[var(--text-secondary)] leading-[1.55] max-w-prose">
+                {selectedDept.location.directions ||
+                  (selectedDept.location.floor === 'Ground Floor'
+                    ? `From Main Reception, walk through the Ground Floor corridor toward ${selectedDept.location.wing} to ${selectedDept.location.room}.`
+                    : `Take Central Lifts to ${selectedDept.location.floor}, then follow corridor signage toward ${selectedDept.location.wing} to ${selectedDept.location.room}.`)}
               </p>
             </div>
 
-            {/* Preparation Rules */}
-            <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-1.5">
-              <div className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                <span>Preparation Instructions:</span>
+            <div className="p-3.5 rounded-[8px] bg-[var(--bg-surface-subtle)] border border-[var(--border-subtle)] space-y-1.5">
+              <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-[var(--status-warning)]" />
+                <span>{hi ? 'जांच से पहले ध्यान रखें' : 'Before You Enter'}</span>
               </div>
-              <p className="text-slate-600 leading-relaxed font-medium">
-                {matchingTest?.preparationNotes || 
-                  'Please wait outside until your token chimes over the speaker. Keep your digital boarding pass ready.'}
+              <p className="text-[var(--text-secondary)] leading-[1.55] max-w-prose">
+                {matchingTest?.preparationNotes ||
+                  (hi
+                    ? 'अनाउंसमेंट पर अपना टोकन नंबर सुनने तक कमरे के बाहर प्रतीक्षा करें।'
+                    : 'Wait near the room entrance until your token number is called. Keep your Health Card or OPD slip ready.')}
               </p>
             </div>
           </div>
 
-          {/* Patient Self-Action: Mark Completed if report already held */}
           {matchingPatientStep && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200/80">
-              <div className="text-xs text-slate-600">
-                {isStepDone ? (
-                  <span className="text-emerald-700 font-bold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>This test is already completed and verified!</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)] text-xs">
+              <div className="text-[var(--text-secondary)]">
+                {isSelectedStepDone ? (
+                  <span className="text-[var(--status-success)] font-semibold inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {hi
+                        ? 'इस जांच का कार्य पूरा हो चुका है।'
+                        : 'This investigation is already marked completed.'}
+                    </span>
                   </span>
                 ) : (
-                  <span>Already completed this test earlier or hold an external report?</span>
+                  <span>
+                    {hi
+                      ? 'क्या आप यह जांच पहले ही पूरी कर चुके हैं?'
+                      : 'Already completed this test outside or finished here?'}
+                  </span>
                 )}
               </div>
 
-              {!isStepDone && selectedPatient && (
+              {!isSelectedStepDone && selectedPatient && (
                 <button
                   type="button"
                   onClick={() => {
                     markTestCompletedByPatient(
-                      selectedPatient.id, 
+                      selectedPatient.id,
                       matchingPatientStep.testId,
                       'Patient marked done from Hospital Map'
                     );
                   }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm shrink-0"
+                  className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-[8px] bg-[var(--status-success)] hover:opacity-95 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition-opacity duration-150 shrink-0 cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>I Have This Report • Mark Done</span>
+                  <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                  <span>{hi ? 'पूर्ण के रूप में दर्ज करें' : 'I Have This Report · Mark Done'}</span>
                 </button>
               )}
             </div>
           )}
-        </div>
+        </section>
       )}
-
-      {/* Legend & Navigation Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100 text-xs text-slate-500">
-        <div className="flex items-center gap-4 flex-wrap">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-            <span>Selected Room</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-            <span>Current Next Stop</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-            <span>Completed Test</span>
-          </div>
-        </div>
-
-        {onClose && (
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors text-xs flex items-center gap-1.5"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Return to Dashboard</span>
-          </button>
-        )}
-      </div>
     </div>
   );
 };

@@ -89,9 +89,9 @@ export const GlobalSearchModal: React.FC = () => {
   if (!isSearchModalOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/50 backdrop-blur-md animate-fadeIn">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 bg-[#102A43]/[0.16]">
       <div
-        className="w-full max-w-3xl bg-white/95 backdrop-blur-2xl rounded-3xl border border-slate-200 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+        className="w-full max-w-3xl bg-white rounded-[12px] border border-[var(--border-default)] shadow-xl flex flex-col max-h-[85vh] overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header & Search Bar */}

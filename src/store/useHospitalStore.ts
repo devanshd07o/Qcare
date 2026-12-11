@@ -38,6 +38,19 @@ import { calculateOptimalQueueRoute } from '../engine/queueRouter';
 import { hospitalAudio } from '../engine/chimeAudio';
 import { sanitizeString, validatePatientName, validatePatientAge, validatePatientPhone, evaluateMetricFlag } from '../engine/sanitizer';
 import { clearTokens } from '../api/client';
+import {
+  hasPendingSync,
+  syncDischargePatient,
+  syncExternalPatientReport,
+  syncLabReportCreate,
+  syncPatientRegister,
+  syncPharmacyDispense,
+  syncPrescriptionCreate,
+  syncPublicNextTest,
+  syncTokenStatus,
+  syncVerifyReport,
+  syncVisitUpdate,
+} from '../api/syncBridge';
 
 export interface NavigationHistoryEntry {
   role: UserRole;
@@ -59,10 +72,13 @@ interface HospitalStoreState {
   dispenseRecords: PharmacyDispenseRecord[];
   stateVersion: number;
   updatedAtMs: number;
+  lastQueueSyncAt?: string;
   currentUser: CurrentUser | null;
   activeRole: UserRole;
   doctorView: DoctorPortalView;
   doctorSidebarExpanded: boolean;
+  mobileSidebarOpen: boolean;
+  mobileSidebarBadgeCount: number;
   activeLanguage: Language;
   selectedPatientId: string | null;
   activeBayDepartmentId: string;
@@ -134,6 +150,8 @@ let state: HospitalStoreState = {
   activeRole: 'doctor',
   doctorView: 'dashboard',
   doctorSidebarExpanded: false,
+  mobileSidebarOpen: false,
+  mobileSidebarBadgeCount: 0,
   activeLanguage: 'en',
   selectedPatientId: null,
   activeBayDepartmentId: 'dept-pathology',
@@ -237,18 +255,28 @@ if (typeof window !== 'undefined') {
         callingAlert: null,
         toastNotification: null
       };
-    } else if (hydratedUser) {
+    } else {
       const effectiveHosp = hydratedHosp || DEFAULT_HOSPITAL;
+      const isVitest = Boolean((import.meta as any).vitest) || (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent));
+      const initialDemo = !isVitest ? createCanonicalDemoDataset(effectiveHosp, hydratedUser) : null;
       state = {
         ...state,
-        currentUser: hydratedUser,
+        ...(initialDemo ? {
+          patients: initialDemo.patients.map(p => ({ ...p, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
+          queueTokens: initialDemo.queueTokens.map(t => ({ ...t, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
+          clinicalReports: initialDemo.clinicalReports.map(r => ({ ...r, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
+          prescriptions: initialDemo.prescriptions.map(rx => ({ ...rx, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
+        } : {}),
+        ...(hydratedUser ? {
+          currentUser: hydratedUser,
+          activeRole: hydratedRole,
+          doctorView: hydratedDoctorView || 'dashboard',
+          doctorSidebarExpanded: hydratedSidebarExpanded ?? false,
+          selectedPatientId: hydratedPatientId,
+        } : {}),
         currentHospital: effectiveHosp,
         activeBayDepartmentId: hydratedBay,
         activeLanguage: hydratedLanguage || state.activeLanguage,
-        activeRole: hydratedRole,
-        doctorView: hydratedDoctorView || 'dashboard',
-        doctorSidebarExpanded: hydratedSidebarExpanded ?? false,
-        selectedPatientId: hydratedPatientId,
         departments: getDepartmentsForHospital(effectiveHosp.code || effectiveHosp.id),
         counters: getCountersForHospital(effectiveHosp.code || effectiveHosp.id)
       };
@@ -698,6 +726,20 @@ export function toggleDoctorSidebarAction() {
   persistDoctorTabNav(state.doctorView, state.doctorSidebarExpanded, state.selectedPatientId);
 }
 
+export function setMobileSidebarOpenAction(open: boolean) {
+  updateState(prev => (prev.mobileSidebarOpen === open ? prev : { ...prev, mobileSidebarOpen: open }));
+}
+
+export function toggleMobileSidebarAction() {
+  updateState(prev => ({ ...prev, mobileSidebarOpen: !prev.mobileSidebarOpen }));
+}
+
+export function setMobileSidebarBadgeCountAction(count: number) {
+  updateState(prev =>
+    prev.mobileSidebarBadgeCount === count ? prev : { ...prev, mobileSidebarBadgeCount: count }
+  );
+}
+
 export function setLanguageAction(lang: Language) {
   updateState(prev => ({ ...prev, activeLanguage: lang }));
 }
@@ -812,6 +854,7 @@ export function registerPatientAction(data: RegistrationInput): Patient {
     toastNotification: `Patient registered: ${newPatient.name} (${newPatient.opdTokenNumber})`
   }), true);
 
+  syncPatientRegister(newPatient, [], msg => showToastAction(`DB sync warning: ${msg}`));
   return newPatient;
 }
 
@@ -1080,11 +1123,18 @@ export function updatePatientVisitAndTestsAction(
   updates: UpdatePatientVisitPayload
 ): Patient | null {
   let resultPatient: Patient | null = null;
+  let resultTokens: QueueToken[] = [];
   updateState(prev => {
     const res = reconcilePatientVisitInternal(prev, patientId, updates);
     resultPatient = res.updatedPatient;
+    if (res.updatedPatient) {
+      resultTokens = res.nextState.queueTokens.filter(t => t.patientId === res.updatedPatient!.id);
+    }
     return res.nextState;
   }, true);
+  if (resultPatient) {
+    syncVisitUpdate(resultPatient, resultTokens, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
   return resultPatient;
 }
 
@@ -1107,13 +1157,23 @@ export function prescribeTestsAction(
   if (!target) return;
   if (testIds.length === 0 && target.prescribedTests.length === 0) return;
 
+  let syncedPatient: Patient | null = null;
+  let syncedTokens: QueueToken[] = [];
   updateState(prev => {
-    return reconcilePatientVisitInternal(prev, patientId, {
+    const res = reconcilePatientVisitInternal(prev, patientId, {
       testIds,
       doctorPriority,
       notes
-    }).nextState;
+    });
+    syncedPatient = res.updatedPatient;
+    if (res.updatedPatient) {
+      syncedTokens = res.nextState.queueTokens.filter(t => t.patientId === res.updatedPatient!.id);
+    }
+    return res.nextState;
   }, true);
+  if (syncedPatient) {
+    syncVisitUpdate(syncedPatient, syncedTokens, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
 }
 
 /**
@@ -1152,15 +1212,18 @@ export function callPatientAction(tokenId: string) {
       toastNotification: `📢 Calling Token ${token.tokenNumber} (${token.patientName}) to ${roomNo}`
     };
   }, true);
+  syncTokenStatus(tokenId, 'called', msg => showToastAction(`DB sync warning: ${msg}`));
 }
 
 /**
  * Put patient on hold (no show)
  */
 export function putTokenOnHoldAction(tokenId: string) {
+  let changed = false;
   updateState(prev => {
     const token = prev.queueTokens.find(t => t.id === tokenId);
     if (!token) return prev;
+    changed = true;
 
     // Parking a token must also retract the live announcement banner that points at it,
     // otherwise the patient keeps being told to walk to a bay they were just removed from.
@@ -1176,6 +1239,9 @@ export function putTokenOnHoldAction(tokenId: string) {
       toastNotification: `Token put on-hold.`
     };
   });
+  if (changed) {
+    syncTokenStatus(tokenId, 'on_hold', msg => showToastAction(`DB sync warning: ${msg}`));
+  }
 }
 
 /**
@@ -1343,23 +1409,32 @@ export function completeTestAndUploadReportAction(
       toastNotification: `✅ Test completed: ${test?.name} for ${token.patientName}. Next lowest-wait route updated!`
     };
   }, true);
+
+  const createdRep = state.clinicalReports[0];
+  if (createdRep && createdRep.patientId === token.patientId && createdRep.testId === token.testId) {
+    syncLabReportCreate(tokenId, createdRep, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
 }
 
 /**
- * Manual next test switcher / override
+ * Manual next test switcher / override (pass null to return to fastest auto-route)
  */
-export function manuallySwitchNextTestAction(patientId: string, newNextTestId: string) {
+export function manuallySwitchNextTestAction(patientId: string, newNextTestId: string | null) {
+  let syncedQrSession = '';
+  let syncedHospitalCode = '';
+  let didUpdate = false;
+
   updateState(prev => {
     const patIdx = prev.patients.findIndex(p => p.id === patientId);
     if (patIdx === -1) return prev;
 
     const patient = prev.patients[patIdx];
     const remaining = patient.prescribedTests.filter(t => !patient.completedTests.includes(t));
-    if (!remaining.includes(newNextTestId)) return prev;
+    if (newNextTestId && !remaining.includes(newNextTestId)) return prev;
 
     const tempPatient: Patient = {
       ...patient,
-      currentLockedDestinationTestId: newNextTestId
+      currentLockedDestinationTestId: newNextTestId || undefined
     };
 
     const newPlan = calculateOptimalQueueRoute(
@@ -1375,17 +1450,27 @@ export function manuallySwitchNextTestAction(patientId: string, newNextTestId: s
     const updatedPatients = [...prev.patients];
     updatedPatients[patIdx] = {
       ...patient,
-      currentLockedDestinationTestId: newNextTestId,
+      currentLockedDestinationTestId: newNextTestId || undefined,
       assignedSmartRoute: newSmartRoute
     };
 
-    const test = prev.tests.find(t => t.id === newNextTestId);
+    didUpdate = true;
+    syncedQrSession = patient.qrSessionId;
+    syncedHospitalCode = patient.hospitalCode || prev.currentHospital.code;
+
+    const test = newNextTestId ? prev.tests.find(t => t.id === newNextTestId) : undefined;
     return {
       ...prev,
       patients: updatedPatients,
-      toastNotification: `Next destination switched to ${test?.name || newNextTestId}.`
+      toastNotification: newNextTestId
+        ? `Next destination switched to ${test?.name || newNextTestId}.`
+        : 'Switched back to fastest recommended lab.'
     };
-  });
+  }, true);
+
+  if (didUpdate && syncedQrSession) {
+    syncPublicNextTest(syncedQrSession, newNextTestId, syncedHospitalCode);
+  }
 }
 
 /**
@@ -1493,6 +1578,165 @@ export function markTestAlreadyDoneAction(
       toastNotification: `✓ ${test?.name || 'Investigation'} marked as already done. Next route updated!`
     };
   }, true);
+
+  const syncedPat = state.patients.find(p => p.id === patientId);
+  if (syncedPat) {
+    syncVisitUpdate(
+      syncedPat,
+      state.queueTokens.filter(t => t.patientId === patientId),
+      msg => showToastAction(`DB sync warning: ${msg}`)
+    );
+  }
+}
+
+export interface UploadExternalPatientReportInput {
+  patientId: string;
+  testId?: string;
+  testName: string;
+  labName?: string;
+  summary: string;
+  notes?: string;
+  metrics?: {
+    label: string;
+    value: string;
+    unit?: string;
+    normalRange?: string;
+    flag?: 'normal' | 'high' | 'low' | 'critical';
+  }[];
+}
+
+/**
+ * Patient uploads / logs an outside diagnostic report into their QCare Health Record.
+ * Generates an official formatted ClinicalReport entry matching hospital report structure
+ * and persists it to SQLite when backend is active.
+ */
+export function uploadExternalPatientReportAction(input: UploadExternalPatientReportInput) {
+  let targetPatient: Patient | undefined;
+  const cleanTestName = sanitizeString(input.testName) || 'Diagnostic Report';
+  const cleanLabName = sanitizeString(input.labName || '') || 'Outside Diagnostic Lab';
+  const cleanSummary = sanitizeString(input.summary) || `${cleanTestName} uploaded by patient.`;
+  const cleanNotes = sanitizeString(input.notes || '');
+  const cleanMetrics: ClinicalMetric[] = (input.metrics || [])
+    .filter(m => m.label.trim() && m.value.trim())
+    .map(m => ({
+      label: sanitizeString(m.label),
+      value: sanitizeString(m.value),
+      unit: sanitizeString(m.unit || ''),
+      normalRange: sanitizeString(m.normalRange || ''),
+      flag: m.flag || 'normal',
+    }));
+
+  updateState(prev => {
+    const patIdx = prev.patients.findIndex(p => p.id === input.patientId);
+    if (patIdx === -1) return prev;
+    const patient = prev.patients[patIdx];
+    targetPatient = patient;
+
+    const testId = input.testId && input.testId.trim() ? input.testId.trim() : 'external-upload';
+    const isPrescribed = testId !== 'external-upload' && patient.prescribedTests.includes(testId);
+    const completedTests = isPrescribed
+      ? Array.from(new Set([...(patient.completedTests || []), testId]))
+      : patient.completedTests;
+
+    const now = new Date();
+    const nowMs = now.getTime();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const updatedTokens = isPrescribed
+      ? prev.queueTokens.map(t =>
+          t.patientId === patient.id && t.testId === testId && t.status !== 'cancelled'
+            ? { ...t, status: 'completed' as const, completedAt: timeStr, completedAtMs: nowMs }
+            : t
+        )
+      : prev.queueTokens;
+
+    let nextPatients = prev.patients;
+    if (isPrescribed) {
+      const allDone =
+        patient.prescribedTests.length > 0 &&
+        patient.prescribedTests.every(id => completedTests.includes(id));
+      const tempPatient: Patient = {
+        ...patient,
+        completedTests,
+        currentLockedDestinationTestId: undefined,
+      };
+      const newPlan = calculateOptimalQueueRoute(
+        tempPatient,
+        prev.tests,
+        prev.departments,
+        updatedTokens,
+        prev.counters
+      );
+      const updatedPatient: Patient = {
+        ...patient,
+        completedTests,
+        assignedSmartRoute: newPlan.smartRouteSteps.map(s => s.testId),
+        currentLockedDestinationTestId: newPlan.recommendedNextTestId,
+        status: allDone ? 'all_completed' : 'in_transit',
+        doctorReviewStatus: allDone ? 'reports_ready' : 'awaiting_lab_reports',
+        prescribedTestItems: (patient.prescribedTestItems || []).map(item =>
+          item.testId === testId ? { ...item, status: 'completed' as const, completedAt: timeStr } : item
+        ),
+      };
+      nextPatients = [...prev.patients];
+      nextPatients[patIdx] = updatedPatient;
+      targetPatient = updatedPatient;
+    }
+
+    const catalogTest = isPrescribed ? prev.tests.find(t => t.id === testId) : undefined;
+    const isCritical = cleanMetrics.some(m => m.flag === 'critical');
+
+    const newReport: ClinicalReport = {
+      id: `rep-ext-${nowMs}-${nextAtomicSeq()}`,
+      hospitalId: prev.currentHospital.id,
+      hospitalCode: prev.currentHospital.code,
+      testId,
+      testName: cleanTestName,
+      technicalName: catalogTest?.technicalName,
+      patientId: patient.id,
+      patientUhid: patient.uhid,
+      patientName: patient.name,
+      technicianName: `Patient Upload · ${cleanLabName}`,
+      counterId: 'external',
+      roomNo: cleanLabName,
+      timestamp: timeStr,
+      createdAtMs: nowMs,
+      status: 'uploaded',
+      summary: cleanSummary,
+      metrics: cleanMetrics,
+      technicianNotes: cleanNotes || undefined,
+      isCritical,
+    };
+
+    return {
+      ...prev,
+      patients: nextPatients,
+      queueTokens: updatedTokens,
+      clinicalReports: [newReport, ...prev.clinicalReports],
+      toastNotification: `✓ ${cleanTestName} added to your reports`,
+    };
+  }, true);
+
+  const isJsDom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+  const passQuery = targetPatient?.qrSessionId || targetPatient?.uhid;
+  if (!isJsDom && passQuery) {
+    syncExternalPatientReport(
+      passQuery,
+      {
+        hospitalCode: state.currentHospital.code,
+        testId: input.testId || 'external-upload',
+        testName: cleanTestName,
+        labName: cleanLabName,
+        summary: cleanSummary,
+        notes: cleanNotes,
+        metrics: cleanMetrics,
+      },
+      remote => {
+        upsertPublicPatientPassAction({ ...remote, isRefresh: true });
+      },
+      msg => showToastAction(`Report saved locally (${msg})`)
+    );
+  }
 }
 
 /**
@@ -1544,18 +1788,23 @@ export function skipTokenAction(tokenId: string) {
       toastNotification: `⏭️ Skipped token ${token.tokenNumber}. Serving next in queue.`
     };
   });
+  syncTokenStatus(tokenId, 'waiting', msg => showToastAction(`DB sync warning: ${msg}`));
 }
 
 /**
  * Doctor verifies a single lab report without necessarily discharging the entire OPD visit yet
  */
 export function verifyLabReportAction(reportId: string, doctorNotes: string = '') {
+  let verifiedNotes = '';
+  let verifiedSig = '';
   updateState(prev => {
     const target = prev.clinicalReports.find(r => r.id === reportId);
     if (!target) return prev;
 
     const cleanNotes = doctorNotes ? sanitizeString(doctorNotes) : target.doctorNotes;
     const signature = prev.currentUser?.name || prev.currentHospital.doctorName || 'Attending Physician';
+    verifiedNotes = cleanNotes || '';
+    verifiedSig = signature;
 
     const updatedReports = prev.clinicalReports.map(r =>
       r.id === reportId
@@ -1574,12 +1823,18 @@ export function verifyLabReportAction(reportId: string, doctorNotes: string = ''
       toastNotification: `Report verified: ${target.testName} (${target.patientName})`
     };
   }, true);
+  if (verifiedSig) {
+    syncVerifyReport(reportId, verifiedNotes, verifiedSig, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
 }
 
 /**
  * Doctor verifies reports and discharges patient (duplicate sign-off guarded)
  */
 export function verifyAndDischargePatientAction(patientId: string, doctorConclusionNotes: string = '') {
+  let discharged = false;
+  let sig = '';
+  const cleanNotes = sanitizeString(doctorConclusionNotes);
   updateState(prev => {
     const patIdx = prev.patients.findIndex(p => p.id === patientId);
     if (patIdx === -1) return prev;
@@ -1589,13 +1844,15 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
       return prev;
     }
 
+    discharged = true;
     const signature = prev.currentUser?.name || prev.currentHospital.doctorName || 'Attending Physician';
+    sig = signature;
     const updatedPatients = [...prev.patients];
     updatedPatients[patIdx] = {
       ...patient,
       status: 'discharged',
       doctorReviewStatus: 'completed',
-      notes: sanitizeString(doctorConclusionNotes)
+      notes: cleanNotes
     };
 
     const updatedReports = prev.clinicalReports.map(r =>
@@ -1603,7 +1860,7 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
         ? {
             ...r,
             status: 'verified_by_doctor' as const,
-            doctorNotes: sanitizeString(doctorConclusionNotes),
+            doctorNotes: cleanNotes,
             doctorSignature: r.doctorSignature || signature
           }
         : r
@@ -1632,6 +1889,9 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
       toastNotification: `Patient ${patient.name} (${patient.opdTokenNumber}) verified and discharged!`
     };
   }, true);
+  if (discharged) {
+    syncDischargePatient(patientId, cleanNotes, sig, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
 }
 
 /**
@@ -1640,37 +1900,154 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
 export function loadDemoScenarioAction() {
   const nextHistory = pushNavigationHistory('Previous View');
   updateState(prev => {
-    const demoPatIds = new Set(DEMO_SCENARIO_PATIENTS_LIST.map(p => p.id));
-    const demoTokIds = new Set(DEMO_SCENARIO_TOKENS.map(t => t.id));
+    const dataset = createCanonicalDemoDataset(prev.currentHospital, prev.currentUser);
+    const demoPatIds = new Set(dataset.patients.map(p => p.id));
+    const demoTokIds = new Set(dataset.queueTokens.map(t => t.id));
+    const demoRepIds = new Set(dataset.clinicalReports.map(r => r.id));
+    const demoRxIds = new Set(dataset.prescriptions.map(rx => rx.id));
+
     const dynamicPatients = prev.patients.filter(p => !demoPatIds.has(p.id));
     const dynamicTokens = prev.queueTokens.filter(t => !demoTokIds.has(t.id));
+    const dynamicReports = prev.clinicalReports.filter(r => !demoRepIds.has(r.id));
+    const dynamicPrescriptions = prev.prescriptions.filter(rx => !demoRxIds.has(rx.id));
 
-    const scopedDemoPatients = DEMO_SCENARIO_PATIENTS_LIST.map(p => ({
+    const scopedDemoPatients = dataset.patients.map(p => ({
       ...p,
       hospitalId: prev.currentHospital.id,
       hospitalCode: prev.currentHospital.code
     }));
-    const scopedDemoTokens = DEMO_SCENARIO_TOKENS.map(t => ({
+    const scopedDemoTokens = dataset.queueTokens.map(t => ({
       ...t,
       hospitalId: prev.currentHospital.id,
       hospitalCode: prev.currentHospital.code
     }));
+    const scopedDemoReports = dataset.clinicalReports.map(r => ({
+      ...r,
+      hospitalId: prev.currentHospital.id,
+      hospitalCode: prev.currentHospital.code
+    }));
+    const scopedDemoPrescriptions = dataset.prescriptions.map(rx => ({
+      ...rx,
+      hospitalId: prev.currentHospital.id,
+      hospitalCode: prev.currentHospital.code
+    }));
+    const rameshwar = scopedDemoPatients.find(p => p.id === 'pat-rameshwar') || scopedDemoPatients[0];
 
     return {
       ...prev,
       navigationHistory: nextHistory,
       patients: [...scopedDemoPatients, ...dynamicPatients],
       queueTokens: [...scopedDemoTokens, ...dynamicTokens],
-      selectedPatientId: 'pat-rameshwar',
+      clinicalReports: [...scopedDemoReports, ...dynamicReports],
+      prescriptions: [...scopedDemoPrescriptions, ...dynamicPrescriptions],
+      selectedPatientId: rameshwar.id,
       activeRole: 'patient',
       currentUser: {
-        id: 'pat-rameshwar',
+        id: rameshwar.id,
         role: 'patient',
-        name: DEMO_SCENARIO_PATIENT.name,
-        identifier: DEMO_SCENARIO_PATIENT.uhid,
-        subtitle: DEMO_SCENARIO_PATIENT.qrSessionId
+        name: rameshwar.name,
+        identifier: rameshwar.uhid,
+        subtitle: rameshwar.qrSessionId
       },
-      toastNotification: '🎉 Demo Scenario Loaded: Rameshwar Sharma (QC-9411) active on Mobile Boarding Pass!'
+      toastNotification: 'Demo Scenario Loaded: Rameshwar Sharma (QC-9411) active on Live Boarding Pass!'
+    };
+  }, true);
+}
+
+export function hydrateHospitalWorkspaceAction(snapshot: {
+  patients: Patient[];
+  queueTokens: QueueToken[];
+  clinicalReports: ClinicalReport[];
+  prescriptions: Prescription[];
+  dispenseRecords: PharmacyDispenseRecord[];
+}) {
+  if (hasPendingSync()) return;
+  updateState(prev => {
+    const activeHosp = prev.currentHospital;
+    const otherPatients = prev.patients.filter(p => !belongsToHospital(p, activeHosp));
+    const otherTokens = prev.queueTokens.filter(t => !belongsToHospital(t, activeHosp));
+    const otherReports = prev.clinicalReports.filter(r => !belongsToHospital(r, activeHosp));
+    const otherPrescriptions = prev.prescriptions.filter(rx => !belongsToHospital(rx, activeHosp));
+    const otherDispenses = prev.dispenseRecords.filter(d => !belongsToHospital(d, activeHosp));
+
+    return {
+      ...prev,
+      patients: [...snapshot.patients, ...otherPatients],
+      queueTokens: [...snapshot.queueTokens, ...otherTokens],
+      clinicalReports: [...snapshot.clinicalReports, ...otherReports],
+      prescriptions: [...snapshot.prescriptions, ...otherPrescriptions],
+      dispenseRecords: [...snapshot.dispenseRecords, ...otherDispenses],
+    };
+  }, true);
+}
+
+export function upsertPublicPatientPassAction(payload: {
+  hospitalCode?: string;
+  fetchedAt?: string;
+  patient: Patient;
+  tokens: QueueToken[];
+  hospitalActiveTokens?: QueueToken[];
+  reports: ClinicalReport[];
+  prescriptions: Prescription[];
+  dispenses: PharmacyDispenseRecord[];
+  isRefresh?: boolean;
+}) {
+  if (payload.hospitalCode && !payload.isRefresh) {
+    setHospitalByCodeAction(payload.hospitalCode);
+  }
+  const nextHistory = payload.isRefresh ? state.navigationHistory : pushNavigationHistory('Sign In Gate');
+  updateState(prev => {
+    const p = payload.patient;
+    const nextPatients = [p, ...prev.patients.filter(x => x.id !== p.id && x.uhid !== p.uhid)];
+    const otherHospitalTokens = prev.queueTokens.filter(
+      t => t.patientId !== p.id && !belongsToHospital(t, prev.currentHospital)
+    );
+    const activeHospitalPeerTokens = Array.isArray(payload.hospitalActiveTokens)
+      ? payload.hospitalActiveTokens
+      : prev.queueTokens.filter(t => t.patientId !== p.id && belongsToHospital(t, prev.currentHospital));
+    const nextTokens = [...payload.tokens, ...activeHospitalPeerTokens, ...otherHospitalTokens];
+    const nextReports = [...payload.reports, ...prev.clinicalReports.filter(r => r.patientId !== p.id)];
+    const nextRx = [...payload.prescriptions, ...prev.prescriptions.filter(rx => rx.patientId !== p.id)];
+    const nextDisp = [...payload.dispenses, ...prev.dispenseRecords.filter(d => d.patientId !== p.id)];
+
+    const parsedFetchedMs = payload.fetchedAt ? Date.parse(payload.fetchedAt) : NaN;
+    const nextUpdatedMs = Number.isFinite(parsedFetchedMs) ? parsedFetchedMs : Date.now();
+
+    const calledTok = payload.tokens.find(t => t.status === 'called');
+    const dept = calledTok ? prev.departments.find(d => d.id === calledTok.departmentId) : undefined;
+    const counter = calledTok ? prev.counters.find(c => c.id === calledTok.counterId) : undefined;
+
+    return {
+      ...prev,
+      updatedAtMs: nextUpdatedMs,
+      lastQueueSyncAt: payload.fetchedAt || new Date().toISOString(),
+      navigationHistory: nextHistory,
+      patients: nextPatients,
+      queueTokens: nextTokens,
+      clinicalReports: nextReports,
+      prescriptions: nextRx,
+      dispenseRecords: nextDisp,
+      selectedPatientId: p.id,
+      activeRole: 'patient',
+      callingAlert: calledTok
+        ? {
+            tokenNumber: calledTok.tokenNumber,
+            patientId: p.id,
+            patientName: p.name,
+            roomNo: calledTok.roomNo || dept?.location.room || '',
+            counterName: counter?.name || dept?.name || 'Diagnostic Station',
+          }
+        : prev.callingAlert?.patientId === p.id
+          ? null
+          : prev.callingAlert,
+      currentUser: {
+        id: p.id,
+        role: 'patient',
+        name: p.name,
+        identifier: p.uhid,
+        subtitle: p.qrSessionId,
+      },
+      ...(payload.isRefresh ? {} : { toastNotification: `Live pass loaded: ${p.name} (${p.uhid})` }),
     };
   }, true);
 }
@@ -1844,7 +2221,8 @@ export function loginDoctorAction(
   mobile?: string,
   assistantName?: string,
   pin?: string,
-  hospitalId?: string
+  hospitalId?: string,
+  options?: { preserveBackendSession?: boolean }
 ): { success: boolean; error?: string } {
   if (pin !== undefined && pin.trim() !== '' && pin.trim() !== '1234') {
     return { success: false, error: 'Invalid PIN. Please try again.' };
@@ -1869,7 +2247,7 @@ export function loginDoctorAction(
     : resolveIndianDoctorAvatar(cleanDoc, resolvedGender);
   
   const nextHistory = pushNavigationHistory('Sign In Gate');
-  clearTokens();
+  if (!options?.preserveBackendSession) clearTokens();
 
   updateState(prev => ({
     ...prev,
@@ -1904,7 +2282,8 @@ export function loginLabTechAction(
   techName: string,
   departmentId: string,
   pin?: string,
-  hospitalId?: string
+  hospitalId?: string,
+  options?: { preserveBackendSession?: boolean }
 ): { success: boolean; error?: string } {
   if (pin !== undefined && pin.trim() !== '' && pin.trim() !== '1234') {
     return { success: false, error: 'Invalid PIN. Please try again.' };
@@ -1921,7 +2300,7 @@ export function loginLabTechAction(
   const counter = targetCounters.find(c => c.departmentId === dept.id);
 
   const nextHistory = pushNavigationHistory('Sign In Gate');
-  clearTokens();
+  if (!options?.preserveBackendSession) clearTokens();
 
   updateState(prev => ({
     ...prev,
@@ -1952,7 +2331,8 @@ export function loginPharmacistAction(
   pharmacistName: string,
   pharmacyName: string = 'Hospital Pharmacy',
   pin?: string,
-  hospitalId?: string
+  hospitalId?: string,
+  options?: { preserveBackendSession?: boolean }
 ): { success: boolean; error?: string } {
   if (pin !== undefined && pin.trim() !== '' && pin.trim() !== '1234') {
     return { success: false, error: 'Invalid PIN. Please try again.' };
@@ -1965,7 +2345,7 @@ export function loginPharmacistAction(
   const cleanPharmacist = sanitizeString(pharmacistName) || 'Duty Pharmacist';
   const cleanPharmacy = sanitizeString(pharmacyName) || `${targetHosp.shortName} Pharmacy`;
   const nextHistory = pushNavigationHistory('Sign In Gate');
-  clearTokens();
+  if (!options?.preserveBackendSession) clearTokens();
 
   updateState(prev => ({
     ...prev,
@@ -2080,6 +2460,9 @@ export function issuePrescriptionAction(
     };
   }, true);
 
+  if (createdRx) {
+    syncPrescriptionCreate(createdRx, msg => showToastAction(`DB sync warning: ${msg}`));
+  }
   return createdRx;
 }
 
@@ -2096,6 +2479,7 @@ export function dispenseMedicationsAction(
   if (!medicationIds || medicationIds.length === 0) return null;
 
   let createdRecord: PharmacyDispenseRecord | null = null;
+  let syncedPharmacyName = `${state.currentHospital.shortName} Pharmacy`;
   updateState(prev => {
     const rxIdx = prev.prescriptions.findIndex(rx => rx.id === prescriptionId);
     if (rxIdx === -1) return prev;
@@ -2172,6 +2556,7 @@ export function dispenseMedicationsAction(
     };
 
     createdRecord = record;
+    syncedPharmacyName = resolvedPharmacy;
     return {
       ...prev,
       prescriptions: nextPrescriptions,
@@ -2180,6 +2565,15 @@ export function dispenseMedicationsAction(
     };
   }, true);
 
+  if (createdRecord) {
+    syncPharmacyDispense(
+      prescriptionId,
+      syncedPharmacyName,
+      medicationIds,
+      notes || '',
+      msg => showToastAction(`DB sync warning: ${msg}`)
+    );
+  }
   return createdRecord;
 }
 
@@ -2610,9 +3004,16 @@ export function useHospitalStore() {
     selectedPatient,
     currentRoutingPlan,
     language: snapshot.activeLanguage,
+    sidebarExpanded: snapshot.doctorSidebarExpanded,
+    toggleSidebar: toggleDoctorSidebarAction,
+    setMobileSidebarOpen: setMobileSidebarOpenAction,
+    toggleMobileSidebar: toggleMobileSidebarAction,
+    setMobileSidebarBadgeCount: setMobileSidebarBadgeCountAction,
     setRole: setRoleAction,
     setDoctorView: setDoctorViewAction,
     toggleDoctorSidebar: toggleDoctorSidebarAction,
+    hydrateHospitalWorkspace: hydrateHospitalWorkspaceAction,
+    upsertPublicPatientPass: upsertPublicPatientPassAction,
     setLanguage: setLanguageAction,
     setSelectedPatientId: setSelectedPatientIdAction,
     setActiveBayDepartmentId: setActiveBayDepartmentIdAction,
@@ -2630,6 +3031,7 @@ export function useHospitalStore() {
     manuallySwitchNextTest: manuallySwitchNextTestAction,
     markTestAlreadyDone: markTestAlreadyDoneAction,
     markTestCompletedByPatient: markTestAlreadyDoneAction,
+    uploadExternalPatientReport: uploadExternalPatientReportAction,
     skipToken: skipTokenAction,
     verifyLabReport: verifyLabReportAction,
     verifyAndDischargePatient: verifyAndDischargePatientAction,

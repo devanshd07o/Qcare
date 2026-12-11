@@ -46,149 +46,56 @@ export interface QBiePatientContext {
   language?: 'en' | 'hi';
 }
 
-// Groq API keys loaded safely from environment variables (comma-separated or single)
-const envRawKeys = (
-  (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> })?.env?.VITE_GROQ_API_KEY) ||
-  ''
-).trim();
+// Backend proxy endpoint keeps AI API keys off the public client bundle
+const API_BASE = (
+  (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> })?.env?.['VITE_API_URL']) ||
+  '/api'
+).replace(/\/+$/, '');
 
-export const GROQ_API_KEYS: string[] = envRawKeys
-  ? envRawKeys.split(',').map(k => k.trim()).filter(Boolean)
-  : [];
-
-// Active key index for round-robin rotation
-let activeKeyIndex = 0;
-
-export function getActiveGroqKey(): string {
-  return GROQ_API_KEYS[activeKeyIndex % GROQ_API_KEYS.length];
-}
-
-export function rotateGroqKey(): string {
-  activeKeyIndex = (activeKeyIndex + 1) % GROQ_API_KEYS.length;
-  return getActiveGroqKey();
-}
-
-// Priority model list verified live on Groq
-const MODEL_CASCADE = [
-  'qwen/qwen3.8-27b',
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b'
-];
+type QBieProxyPayload =
+  | { mode: 'patient'; question: string; lang?: 'en' | 'hi'; context: QBiePatientContext }
+  | { mode: 'public'; question: string; lang?: 'en' | 'hi' };
 
 /**
- * Universal Groq Caller with Key Rotation & Model Cascade
+ * Call backend Q-Bie AI proxy; falls back deterministically if AI is unconfigured or offline
  */
-async function callGroqWithRotation(
-  systemPrompt: string,
-  userQuestion: string
-): Promise<string | null> {
-  const totalKeys = GROQ_API_KEYS.length;
-
-  for (let keyAttempt = 0; keyAttempt < totalKeys; keyAttempt++) {
-    const currentKey = getActiveGroqKey();
-
-    for (const model of MODEL_CASCADE) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4500);
-
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${currentKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userQuestion }
-            ],
-            max_tokens: 250,
-            temperature: 0.6
-          }),
-          signal: controller.signal
-        });
-
-        clearTimeout(timeoutId);
-
-        if (response.ok) {
-          const data = await response.json();
-          const content = data.choices?.[0]?.message?.content?.trim();
-          if (content) {
-            return content;
-          }
-        } else if (response.status === 429 || response.status === 401 || response.status >= 500) {
-          // Key rate-limited, unauthorized, or server error -> rotate immediately
-          rotateGroqKey();
-          break;
-        }
-      } catch {
-        // Network timeout / connection error / aborted -> try next model or key
-        continue;
-      }
-    }
+async function callBackendQBieProxy(payload: QBieProxyPayload): Promise<string | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(`${API_BASE}/ai/qbie`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { reply?: string | null };
+    const text = typeof data?.reply === 'string' ? data.reply.trim() : '';
+    return text || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  return null;
 }
 
 /**
- * Build rich, live clinical context prompt for Groq
- */
-function buildSystemPrompt(ctx: QBiePatientContext): string {
-  const testsList = ctx.prescribedTests.map(t => 
-    `- ${t.name}: Room ${t.room} (${t.floor}) | Status: ${t.status.toUpperCase()} | Queue: ${t.queueCount} ahead (~${t.waitMinutes}m wait)`
-  ).join('\n');
-
-  const reportsList = ctx.completedReports.length > 0
-    ? ctx.completedReports.map(r => `- ${r.testName}: ${r.summary}`).join('\n')
-    : 'None yet';
-
-  return `You are Q-Bie (QB), a warm, intelligent, and reassuring hospital guide mascot for QCare.
-You are helping the patient navigate their hospital visit in real-time.
-
-=== CURRENT REAL PATIENT RECORD ===
-Patient Name: ${ctx.patientName} (${ctx.age}y, ${ctx.gender})
-UHID: ${ctx.uhid}
-Hospital: ${ctx.hospitalName}
-Consulting Doctor: ${ctx.doctorName} (${ctx.doctorDepartment}, Room ${ctx.doctorRoom || 'OPD Room 204'})
-Chief Complaints / Symptoms: "${ctx.symptoms || 'General OPD Consultation'}"
-OPD Token: #${ctx.opdTokenNumber || 'OPD-104'}
-All Tests Completed: ${ctx.allCompleted ? 'YES' : 'NO'}
-
-=== LIVE DIAGNOSTIC ROUTE & QUEUES ===
-${testsList || 'No prescribed diagnostic tests registered yet.'}
-
-${ctx.calledToken ? `🚨 ACTIVE CALL: Patient's Token #${ctx.calledToken.tokenNumber} is CALLED RIGHT NOW! They must go immediately.` : ''}
-${ctx.inProgressToken ? `⏳ IN PROGRESS: Currently undergoing ${ctx.inProgressToken.testName || 'diagnostic test'}.` : ''}
-${ctx.currentStop ? `👉 CURRENT TARGET STOP: ${ctx.currentStop.testName} in ${ctx.currentStop.room} (${ctx.currentStop.floor}). Wait: ~${ctx.currentStop.estimatedWaitMinutes} mins (${ctx.currentStop.patientsAhead} ahead).` : ''}
-
-=== VERIFIED COMPLETED TEST REPORTS ===
-${reportsList}
-
-=== RESPONSE RULES ===
-1. Respond in natural, warm, and helpful Hinglish (or simple English if user speaks English).
-2. Keep answers concise: 2 to 3 sentences maximum.
-3. ALWAYS reference their real room numbers, floor, and queue times from the record above.
-4. If they ask where to go: tell them their exact current target room and floor.
-5. If all tests are done: tell them to return to ${ctx.doctorName} in room ${ctx.doctorRoom || 'OPD Room 204'} for final report evaluation.
-6. If token is called: instruct them to immediately walk inside the room without delay.
-7. Be supportive, empathetic, and 100% accurate. Zero hallucinated room numbers or fake tests.`;
-}
-
-/**
- * Call Groq API with automatic model cascade and key rotation
+ * Call Q-Bie AI via secure backend proxy with deterministic local fallback
  */
 export async function askQBieAI(
   userQuestion: string,
   patientContext: QBiePatientContext
 ): Promise<string> {
-  const systemPrompt = buildSystemPrompt(patientContext);
-  const result = await callGroqWithRotation(systemPrompt, userQuestion);
+  const result = await callBackendQBieProxy({
+    mode: 'patient',
+    question: userQuestion,
+    lang: patientContext.language,
+    context: patientContext,
+  });
   if (result) return result;
 
-  // Fallback to local clinical engine if all keys/models fail
+  // Fallback to local clinical engine if AI service is unavailable
   return getLocalClinicalFallback(userQuestion, patientContext);
 }
 
@@ -199,28 +106,11 @@ export async function askQBiePublicAI(
   userQuestion: string,
   lang: 'en' | 'hi' = 'en'
 ): Promise<string> {
-  const systemPrompt = `You are Qbie (क्यूबी), the official intelligent hospital and diagnostic queue guide mascot for QCare.
-You are helping patients, visitors, and hospital staff on the QCare portal.
-
-=== HOSPITAL & QCARE SYSTEM KNOWLEDGE ===
-- QCare is an intelligent outpatient queue and diagnostic flow orchestration system.
-- OPD Hours: Mon–Sat, 08:30 AM – 02:00 PM. Emergency and critical diagnostics operate 24x7.
-- Fasting Blood Tests (Sugar Fasting, Lipid Profile): Requires 8 to 10 hours overnight fasting. Plain water is permitted.
-- Pelvic / Lower Abdomen Ultrasound: Requires a full urinary bladder (drink 4-5 glasses of water 30-45 minutes before test).
-- Complete Blood Count (CBC) & Routine Urine: No fasting required. Results usually ready within 45 minutes.
-- How to get a Token: Walk into the OPD desk. The doctor or assistant selects your tests and gives you a printed thermal receipt containing your official QR code and token number.
-- How to track turn on phone: No app download needed. Open your smartphone camera and scan the QR code on your printed receipt. It opens your real-time diagnostic boarding pass showing your assigned room, patients ahead, and estimated wait time.
-- Dynamic Queue Routing: QCare continuously routes patients to whichever diagnostic bay (blood, x-ray, ultrasound, ECG) has the shortest wait, saving 30-45 minutes per visit.
-- Emergency Helpline: Dial 108 or report immediately to the Ground Floor Emergency Bay.
-
-=== CONVERSATIONAL PROTOCOL & TONE ===
-- Speak in natural, warm, reassuring Hinglish (or English if the user writes in English, or Hindi if in Hindi).
-- For simple greetings ("hello", "hi", "namaste", "hey"): Greet them warmly and ask how you can help them navigate the hospital, OPD consultation, or diagnostic tests. Example: "Hello! Main Qbie hoon, QCare hospital guide. Aaj OPD timings, test guidelines ya queue ke baare mein kya janna chahte hain?"
-- For wellbeing questions ("kaise ho", "how are you", "kya haal"): Say you are doing great and ask how you can assist their hospital visit. Example: "Main bilkul badhiya hoon, shukriya! Aap bataiye, OPD ya diagnostic test ke baare mein kya jankari chahiye?"
-- Keep all answers concise: 1 to 3 sentences maximum.
-- Be clinically accurate. Never prescribe medicines or give medical dosages. Guide them to consult the OPD doctor for clinical prescription inquiries.`;
-
-  const result = await callGroqWithRotation(systemPrompt, userQuestion);
+  const result = await callBackendQBieProxy({
+    mode: 'public',
+    question: userQuestion,
+    lang,
+  });
   if (result) return result;
 
   return getPublicClinicalFallback(userQuestion, lang);
@@ -392,6 +282,9 @@ function getLocalClinicalFallback(question: string, ctx: QBiePatientContext): st
 
   if (q.includes('where') || q.includes('kahan') || q.includes('kidhar') || q.includes('jaana') || q.includes('next')) {
     if (ctx.currentStop) {
+      if (ctx.currentStop.patientsAhead === 0) {
+        return `आप सबसे पहले ${ctx.currentStop.room} (${ctx.currentStop.floor}) में ${ctx.currentStop.testName} के लिए जाएँ। वहाँ अभी कोई कतार नहीं है — तुरंत बारी आएगी!`;
+      }
       return `आप सबसे पहले ${ctx.currentStop.room} (${ctx.currentStop.floor}) में ${ctx.currentStop.testName} के लिए जाएँ। वहाँ केवल ${ctx.currentStop.patientsAhead} मरीज आगे हैं और लगभग ~${ctx.currentStop.estimatedWaitMinutes} मिनट का समय लगेगा।`;
     }
     return `कृपया ओपीडी रूम ${ctx.doctorRoom || '204'} में डॉ. ${ctx.doctorName} से परामर्श लें।`;

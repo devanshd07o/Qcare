@@ -83,14 +83,14 @@ describe('Hospital Data Isolation & Multi-Tenant Routing Engine', () => {
     const ecg = maxDepts.find(d => d.id === 'dept-cardio')!;
 
     expect(phleb.location.room).toBe('Room 12');
-    expect(phleb.location.building).toBe('Diagnostic Plaza');
+    expect(phleb.location.building).toBe('East Block (Devki Devi)');
     expect(phleb.location.directions).toContain('Dr. Ananya Sen');
 
     expect(biochem.location.room).toBe('Room 14');
-    expect(biochem.location.building).toBe('Diagnostic Plaza');
+    expect(biochem.location.building).toBe('East Block (Devki Devi)');
 
     expect(ecg.location.room).toBe('Room 104');
-    expect(ecg.location.building).toBe('Central Tower');
+    expect(ecg.location.building).toBe('East Block (Devki Devi)');
   });
 
   it('accurately resolves AIIMS Delhi (AIIMS-03) clinical layout', () => {

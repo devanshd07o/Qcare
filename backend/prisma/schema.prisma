@@ -53,6 +53,7 @@ model User {
   name         String
   email        String   @unique
   passwordHash String
+  pinHash      String   @default("")
   identifier   String // employee ID or license number
   speciality   String   @default("")
   gender       String   @default("")
@@ -99,6 +100,23 @@ model Patient {
   allergies         String @default("") // comma-separated
   chronicConditions String @default("")
   priority          String @default("standard") // emergency | senior | standard
+
+  chiefComplaint                 String @default("")
+  symptoms                       String @default("")
+  opdTokenNumber                 String @default("")
+  prescribedDoctorId             String @default("")
+  prescribedDoctorName           String @default("")
+  prescribedDoctorRoom           String @default("")
+  prescribedTestsJson            String @default("[]")
+  prescribedTestItemsJson        String @default("[]")
+  completedTestsJson             String @default("[]")
+  assignedSmartRouteJson         String @default("[]")
+  currentLockedDestinationTestId String @default("")
+  activeTokenIdsJson             String @default("{}")
+  status                         String @default("registered")
+  doctorReviewStatus             String @default("awaiting_prescription")
+  notes                          String @default("")
+  registrationTime               String @default("")
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -241,11 +259,13 @@ model LabReport {
   roomNo         String @default("")
   technicianName String @default("")
 
-  status          String  @default("pending") // pending | uploaded | verified_by_doctor
-  summary         String  @default("")
-  isCritical      Boolean @default(false)
-  doctorNotes     String  @default("")
-  doctorSignature String  @default("")
+  status                  String  @default("pending") // pending | uploaded | verified_by_doctor
+  summary                 String  @default("")
+  isCritical              Boolean @default(false)
+  doctorNotes             String  @default("")
+  doctorSignature         String  @default("")
+  technicianNotes         String  @default("")
+  actualTurnaroundMinutes Float?
 
   metrics   LabReportMetric[]
   createdAt DateTime          @default(now())

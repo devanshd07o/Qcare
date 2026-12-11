@@ -126,12 +126,14 @@ describe('mockHospitalData invariants & canonical demo dataset', () => {
       expect(token.roomNo).toBe(dept!.location.room);
     }
 
-    // Rameshwar (awaiting_prescription) must have 0 prescribedTests and 0 active lab tokens
+    // Rameshwar Sharma (multi-stop: FBS completed + report, ECG waiting at Room 104)
     const rameshwar = patients.find(p => p.id === 'pat-rameshwar');
     expect(rameshwar).toBeDefined();
-    expect(rameshwar!.doctorReviewStatus).toBe('awaiting_prescription');
-    expect(rameshwar!.prescribedTests).toEqual([]);
-    expect(tokens.filter(t => t.patientId === 'pat-rameshwar')).toHaveLength(0);
+    expect(rameshwar!.completedTests).toEqual(['test-fbs']);
+    expect(reports.find(r => r.patientId === 'pat-rameshwar' && r.testId === 'test-fbs')).toBeDefined();
+    const rameshwarEcgToken = tokens.find(t => t.patientId === 'pat-rameshwar' && t.testId === 'test-ecg');
+    expect(rameshwarEcgToken?.status).toBe('waiting');
+    expect(rameshwarEcgToken?.roomNo).toBe('Room 104');
 
     // Sita Devi (in_progress at Biochemistry)
     const sita = patients.find(p => p.id === 'pat-bg-1');
@@ -140,14 +142,12 @@ describe('mockHospitalData invariants & canonical demo dataset', () => {
     expect(sitaToken?.status).toBe('in_progress');
     expect(sitaToken?.tokenNumber).toBe('B-12');
 
-    // Sunita Kapoor (multi-stop: FBS completed + report, ECG waiting at Room 104)
+    // Sunita Kapoor (awaiting_prescription walk-in with 0 prescribedTests)
     const sunita = patients.find(p => p.id === 'pat-sunita');
     expect(sunita).toBeDefined();
-    expect(sunita!.completedTests).toEqual(['test-fbs']);
-    expect(reports.find(r => r.patientId === 'pat-sunita' && r.testId === 'test-fbs')).toBeDefined();
-    const sunitaEcgToken = tokens.find(t => t.patientId === 'pat-sunita' && t.testId === 'test-ecg');
-    expect(sunitaEcgToken?.status).toBe('waiting');
-    expect(sunitaEcgToken?.roomNo).toBe('Room 104');
+    expect(sunita!.doctorReviewStatus).toBe('awaiting_prescription');
+    expect(sunita!.prescribedTests).toEqual([]);
+    expect(tokens.filter(t => t.patientId === 'pat-sunita')).toHaveLength(0);
 
     // Vinod Kumar (reports_ready: CBC Hb 11.8 low + ECG Room 104)
     const vinod = patients.find(p => p.id === 'pat-bg-2');

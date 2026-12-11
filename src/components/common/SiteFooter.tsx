@@ -59,14 +59,10 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
     <>
       <div
         className={`print:hidden mt-5 pb-6 transition-[padding-left] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          isDoctor
-            ? doctorSidebarExpanded
-              ? 'md:pl-[224px]'
-              : 'md:pl-[68px]'
-            : 'max-w-7xl mx-auto w-full'
+          doctorSidebarExpanded ? 'md:pl-[224px]' : 'md:pl-[68px]'
         }`}
       >
-        <div className={isDoctor ? 'px-4 sm:px-6' : 'px-4 sm:px-6'}>
+        <div className="px-4 sm:px-6">
         <footer className="qc-site-footer rounded-[10px] overflow-hidden">
           <div className="px-5 sm:px-7 lg:px-8 pt-8 pb-6 space-y-6">
             {/* Top Multi-Column Grid */}
@@ -269,7 +265,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
       {/* Info Modal */}
       {infoTopic && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#102A43]/[0.16]"
           role="dialog"
           aria-modal="true"
           aria-labelledby="footer-info-title"

@@ -146,18 +146,18 @@ export const PrescribedTestsNavigationPanel: React.FC<
   return (
     <div className="space-y-0">
       {/* Header */}
-      <div className="flex items-center justify-between px-1 pb-4">
-        <h3 className="text-xl font-black text-slate-900 tracking-tight">
+      <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0]">
+        <h3 className="text-[15px] font-semibold text-[#0F172A]">
           {hi ? 'लाइव क्यू' : 'Live Queue'}
         </h3>
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
-          <RefreshCw className="w-3 h-3 text-teal-500" />
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#64748B] tabular-nums">
+          <RefreshCw className="w-3 h-3 text-[#087C80]" strokeWidth={1.75} />
           <span>{refreshedTime}</span>
         </div>
       </div>
 
       {/* List */}
-      <div className="divide-y divide-slate-100">
+      <div className="divide-y divide-[#E2E8F0]">
         {orderedTestIds.map((testId) => {
           const test = tests.find((t) => t.id === testId);
           if (!test) return null;
@@ -207,20 +207,20 @@ export const PrescribedTestsNavigationPanel: React.FC<
                 isDone ? 'cursor-pointer hover:bg-slate-50/60' : ''
               } ${isRecommendedNext && !isDone ? 'relative' : ''}`}
             >
-              {/* Dept Icon Circle */}
+              {/* Dept Icon */}
               <div
-                className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 shadow-sm ${
-                  isDone ? 'bg-emerald-500' : stats.isDeptClosed ? 'bg-slate-300' : bg
+                className={`w-10 h-10 rounded-[8px] flex items-center justify-center shrink-0 ${
+                  isDone ? 'bg-[#047857]' : stats.isDeptClosed ? 'bg-[#94A3B8]' : bg
                 }`}
               >
                 {isDone ? (
-                  <CheckCircle2 className="w-6 h-6 text-white" />
+                  <CheckCircle2 className="w-5 h-5 text-white" strokeWidth={1.75} />
                 ) : stats.isDeptClosed ? (
-                  <AlertTriangle className="w-5 h-5 text-white" />
+                  <AlertTriangle className="w-5 h-5 text-white" strokeWidth={1.75} />
                 ) : stats.myTokenStatus === 'called' ? (
-                  <Zap className="w-5 h-5 text-white animate-pulse" />
+                  <Zap className="w-5 h-5 text-white" strokeWidth={1.75} />
                 ) : (
-                  <Icon className={`w-6 h-6 ${iconColor}`} />
+                  <Icon className={`w-5 h-5 ${iconColor}`} strokeWidth={1.75} />
                 )}
               </div>
 
@@ -228,33 +228,33 @@ export const PrescribedTestsNavigationPanel: React.FC<
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
-                    className={`font-bold text-base leading-tight ${
+                    className={`font-semibold text-[15px] leading-tight ${
                       isDone
-                        ? 'text-emerald-700'
+                        ? 'text-[#047857]'
                         : stats.myTokenStatus === 'called'
-                        ? 'text-rose-700'
-                        : 'text-slate-900'
+                        ? 'text-[#B91C1C]'
+                        : 'text-[#0F172A]'
                     }`}
                   >
                     {test.name}
                   </span>
                   {stats.myTokenNumber && !isDone && (
-                    <span className="text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200 tabular-nums">
+                    <span className="text-[11px] font-semibold text-[#102A43] bg-[#F8FAFC] px-2 py-0.5 rounded-[6px] border border-[#E2E8F0] tabular-nums">
                       #{stats.myTokenNumber}
                     </span>
                   )}
                 </div>
                 <p
-                  className={`text-sm font-medium mt-0.5 ${
+                  className={`text-[13px] mt-0.5 tabular-nums ${
                     isDone
-                      ? 'text-emerald-600'
+                      ? 'text-[#047857] font-medium'
                       : stats.isDeptClosed
-                      ? 'text-amber-600'
+                      ? 'text-[#B45309] font-medium'
                       : stats.myTokenStatus === 'called'
-                      ? 'text-rose-600 font-bold animate-pulse'
+                      ? 'text-[#B91C1C] font-semibold'
                       : stats.waitingAhead === 0
-                      ? 'text-emerald-600'
-                      : 'text-slate-500'
+                      ? 'text-[#047857] font-medium'
+                      : 'text-[#64748B]'
                   }`}
                 >
                   {subLabel}
@@ -264,18 +264,18 @@ export const PrescribedTestsNavigationPanel: React.FC<
               {/* Right side: badge OR chevron */}
               {isRecommendedNext && !isDone ? (
                 <div className="shrink-0">
-                  <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 border border-emerald-700 text-white text-xs font-bold qcare-pill-3d-solid whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-[#087C80] text-white text-xs font-semibold whitespace-nowrap">
                     {hi ? 'AI अनुशंसित' : 'Recommended Next'}
                   </span>
                 </div>
               ) : isDone ? (
-                <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
+                <ChevronRight className="w-5 h-5 text-[#047857] shrink-0" />
               ) : (
                 <ChevronRight
                   className={`w-5 h-5 shrink-0 ${
                     stats.myTokenStatus === 'called'
-                      ? 'text-rose-400'
-                      : 'text-slate-300'
+                      ? 'text-[#B91C1C]'
+                      : 'text-[#94A3B8]'
                   }`}
                 />
               )}

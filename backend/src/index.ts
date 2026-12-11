@@ -16,15 +16,31 @@ import appointmentRoutes from './routes/appointment.routes';
 import labRoutes from './routes/lab.routes';
 import queueRoutes from './routes/queue.routes';
 import hospitalRoutes from './routes/hospital.routes';
+import workspaceRoutes from './routes/workspace.routes';
+import aiRoutes from './routes/ai.routes';
 
 export const app = express();
+
+// ── Honor proxy X-Forwarded-For behind Render / Koyeb / Nginx for accurate rate limiting
+app.set('trust proxy', 1);
 
 // ── Security headers
 app.use(helmet());
 
-// ── CORS — only allow configured frontend
+// ── CORS — allow configured frontend origins (multi-origin comma list supported)
 app.use(cors({
-  origin: env.FRONTEND_URL,
+  origin: (origin, callback) => {
+    if (!origin) {
+      callback(null, true);
+      return;
+    }
+    const cleanOrigin = origin.trim().replace(/\/+$/, '');
+    if (env.FRONTEND_ORIGINS.includes(cleanOrigin)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`CORS origin denied: ${origin}`));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-QR-Session'],
@@ -70,6 +86,14 @@ app.use('/api/appointments', appointmentRoutes);
 app.use('/api/lab', labRoutes);
 app.use('/api/queue', queueRoutes);
 app.use('/api/hospitals', hospitalRoutes);
+app.use('/api/workspace', workspaceRoutes);
+app.use('/api/ai', rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI companion requests, please wait a moment.' },
+}), aiRoutes);
 
 // ── 404 + Error handlers
 app.use(notFound);

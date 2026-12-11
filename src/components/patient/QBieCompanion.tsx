@@ -6,7 +6,8 @@ import {
   ChevronRight,
   Cpu
 } from 'lucide-react';
-import { Patient, QueueRoutingPlan, RouteStep, QueueToken, ClinicalReport } from '../../types';
+import { Patient, QueueRoutingPlan, RouteStep, QueueToken, ClinicalReport, Counter, Department } from '../../types';
+import { calculateDepartmentCurrentWait } from '../../engine/queueRouter';
 import { askQBieAI, QBiePatientContext } from '../../engine/groqService';
 
 interface QBieCompanionProps {
@@ -17,6 +18,10 @@ interface QBieCompanionProps {
   calledToken?: QueueToken;
   inProgressToken?: QueueToken;
   allCompleted: boolean;
+  waitingAheadCount?: number;
+  queueTokens?: QueueToken[];
+  counters?: Counter[];
+  departments?: Department[];
   reports: ClinicalReport[];
   language?: 'en' | 'hi';
 }
@@ -29,6 +34,10 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
   calledToken,
   inProgressToken,
   allCompleted,
+  waitingAheadCount = 0,
+  queueTokens,
+  counters,
+  departments,
   reports,
   language = 'en'
 }) => {
@@ -57,6 +66,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
   });
 
   const [isDragging, setIsDragging] = useState(false);
+  const hasDraggedRef = useRef(false);
   const dragStartRef = useRef<{ startX: number; startY: number; initialX: number; initialY: number; moved: boolean }>({
     startX: 0,
     startY: 0,
@@ -68,16 +78,23 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
   const avatarWidth = 76;
   const avatarHeight = 76;
 
-  // Window resize bounds protection: ensures mascot never gets lost off-screen
+  // Window resize bounds protection: keeps mascot anchored at bottom-right unless manually dragged
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth < 640;
       setIsMobile(mobile);
       if (!mobile) {
-        setPosition(prev => ({
-          x: Math.max(12, Math.min(window.innerWidth - avatarWidth - 12, prev.x)),
-          y: Math.max(12, Math.min(window.innerHeight - avatarHeight - 12, prev.y))
-        }));
+        if (!hasDraggedRef.current) {
+          setPosition({
+            x: Math.max(16, window.innerWidth - 96),
+            y: Math.max(16, window.innerHeight - 120)
+          });
+        } else {
+          setPosition(prev => ({
+            x: Math.max(12, Math.min(window.innerWidth - avatarWidth - 12, prev.x)),
+            y: Math.max(12, Math.min(window.innerHeight - avatarHeight - 12, prev.y))
+          }));
+        }
       }
     };
     window.addEventListener('resize', handleResize);
@@ -100,6 +117,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
 
       if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
         dragStartRef.current.moved = true;
+        hasDraggedRef.current = true;
       }
 
       const newX = Math.max(12, Math.min(window.innerWidth - avatarWidth - 12, dragStartRef.current.initialX + dx));
@@ -146,6 +164,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
 
     if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
       dragStartRef.current.moved = true;
+      hasDraggedRef.current = true;
     }
 
     const newX = Math.max(12, Math.min(window.innerWidth - avatarWidth - 12, dragStartRef.current.initialX + dx));
@@ -198,8 +217,20 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Build live patient context object for Groq
+  // Build live patient context object for Q-Bie using exact live router queue counts
   const patientContext: QBiePatientContext = useMemo(() => {
+    const getLiveStepWait = (step: RouteStep) => {
+      if (queueTokens && counters) {
+        return calculateDepartmentCurrentWait(step.departmentId, queueTokens, counters, patient.id, departments);
+      }
+      return {
+        waitingCount: step.testId === upNextStep?.testId ? waitingAheadCount : 0,
+        waitMinutes: step.estimatedWaitMinutes,
+      };
+    };
+
+    const upNextLive = upNextStep ? getLiveStepWait(upNextStep) : null;
+
     return {
       patientName: patient.name,
       uhid: patient.uhid,
@@ -215,8 +246,8 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
         testName: upNextStep.testName,
         room: upNextStep.location.room,
         floor: upNextStep.location.floor,
-        estimatedWaitMinutes: upNextStep.estimatedWaitMinutes,
-        patientsAhead: 2,
+        estimatedWaitMinutes: upNextLive?.waitMinutes ?? upNextStep.estimatedWaitMinutes,
+        patientsAhead: upNextLive?.waitingCount ?? waitingAheadCount,
         reason: upNextStep.reasonForSequence
       } : undefined,
       calledToken: calledToken ? {
@@ -228,30 +259,33 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
         testName: upNextStep?.testName
       } : undefined,
       allCompleted,
-      prescribedTests: routingPlan.smartRouteSteps.map(s => ({
-        name: s.testName,
-        room: s.location.room,
-        floor: s.location.floor,
-        status: patient.completedTests.includes(s.testId) 
-          ? 'completed' 
-          : (s.testId === upNextStep?.testId ? 'up_next' : 'queued'),
-        waitMinutes: s.estimatedWaitMinutes,
-        queueCount: 2
-      })),
+      prescribedTests: routingPlan.smartRouteSteps.map(s => {
+        const liveStep = getLiveStepWait(s);
+        return {
+          name: s.testName,
+          room: s.location.room,
+          floor: s.location.floor,
+          status: patient.completedTests.includes(s.testId)
+            ? 'completed'
+            : (s.testId === upNextStep?.testId ? 'up_next' : 'queued'),
+          waitMinutes: liveStep.waitMinutes,
+          queueCount: liveStep.waitingCount
+        };
+      }),
       completedReports: reports.map(r => ({
         testName: r.testName,
         summary: r.summary
       })),
       language
     };
-  }, [patient, routingPlan, upNextStep, calledToken, inProgressToken, allCompleted, reports, language]);
+  }, [patient, hospitalName, routingPlan, upNextStep, calledToken, inProgressToken, allCompleted, waitingAheadCount, queueTokens, counters, departments, reports, language]);
 
   // Initial greeting
   useEffect(() => {
     if (chatMessages.length === 0) {
       const greeting = language === 'hi'
-        ? `नमस्ते ${patient.name.split(' ')[0]} जी! मैं Q-Bie हूँ, Groq AI संचालित अस्पताल साथी। मैं सबसे कम इंतज़ार में आपकी जांचें पूरी करवाने में मदद करूँगा। मुझसे कुछ भी पूछें!`
-        : `Hi ${patient.name.split(' ')[0]}! I'm Q-Bie, your Groq AI-powered hospital companion. I track all diagnostic queues in real-time. Ask me anything or tap any quick question below!`;
+        ? `नमस्ते ${patient.name.split(' ')[0]} जी! मैं Q-Bie हूँ, आपका स्मार्ट अस्पताल गाइड। मैं लाइव कतार देखकर सबसे कम इंतज़ार में आपकी जांचें पूरी करवाने में मदद करूँगा। मुझसे कुछ भी पूछें!`
+        : `Hi ${patient.name.split(' ')[0]}! I'm Q-Bie, your QCare queue companion. I track diagnostic room waits in real-time. Ask me anything or tap a quick question below!`;
 
       setChatMessages([
         {
@@ -355,6 +389,15 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
     <>
       {/* Prominent Q-Bie Avatar Trigger (Mobile thumb-docked / Desktop draggable) */}
       <div
+        role="button"
+        tabIndex={0}
+        aria-label="Open Q-Bie AI Assistant"
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setIsOpen(prev => !prev);
+          }
+        }}
         style={
           isMobile
             ? {
@@ -382,11 +425,11 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
         }`}
       >
         <div className="relative flex items-center justify-center">
-          {/* Pulsing Aura Halo */}
-          <span className="absolute inset-0 rounded-full bg-teal-500/25 animate-ping pointer-events-none" />
+          {/* Subtle Ring Accent */}
+          <span className="absolute inset-0 rounded-full bg-teal-500/15 pointer-events-none" />
 
           {/* Thick-Sized Avatar Bubble */}
-          <div className="w-[66px] h-[66px] sm:w-[80px] sm:h-[80px] rounded-full bg-gradient-to-br from-white via-teal-50 to-indigo-100 border-4 border-teal-600 shadow-2xl flex items-center justify-center p-1 relative overflow-hidden backdrop-blur-md">
+          <div className="w-[66px] h-[66px] sm:w-[80px] sm:h-[80px] rounded-full bg-gradient-to-br from-white via-teal-50 to-teal-100 border-4 border-teal-600 shadow-2xl flex items-center justify-center p-1 relative overflow-hidden backdrop-blur-md">
             <img 
               src={`/robot_frames/robot_${frameIndex}.png`} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = "/robot_frames/robot_1.png"; }} 
               alt="Q-Bie AI Hospital Companion Mascot" 
@@ -413,10 +456,10 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
 
       {/* MOBILE BOTTOM-SHEET DRAWER (< 640px) */}
       {isOpen && isMobile && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end">
-          {/* Dark Backdrop */}
+        <div className="fixed inset-0 z-[60] flex flex-col justify-end">
+          {/* Light Daylight Scrim */}
           <div 
-            className="fixed inset-0 bg-obsidian-950/60 backdrop-blur-xs transition-opacity animate-fadeIn"
+            className="fixed inset-0 bg-[#102A43]/[0.18] transition-opacity animate-fadeIn"
             onClick={() => setIsOpen(false)}
           />
           
@@ -449,8 +492,8 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <h3 className="font-extrabold text-sm tracking-tight">Q-Bie AI Companion</h3>
                     <span className="text-[10px] font-bold bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-full flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" />
-                      <span>Groq Live</span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-700" />
+                      <span>Queue Sync</span>
                     </span>
                   </div>
                   <p className="text-[11px] text-teal-100 flex items-center gap-1 font-medium mt-0.5">
@@ -525,7 +568,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 <button
                   type="button"
                   onClick={() => handleQuickQuestion('where')}
-                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-all flex items-center justify-between active:scale-98 cursor-pointer"
+                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-colors duration-150 flex items-center justify-between active:scale-98 cursor-pointer"
                 >
                   <span className="truncate">{language === 'hi' ? 'कहाँ जाना है?' : 'Where to go now?'}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -534,7 +577,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 <button
                   type="button"
                   onClick={() => handleQuickQuestion('why_skip')}
-                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-all flex items-center justify-between active:scale-98 cursor-pointer"
+                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-colors duration-150 flex items-center justify-between active:scale-98 cursor-pointer"
                 >
                   <span className="truncate">{language === 'hi' ? 'समय कैसे बचा?' : 'Why smart route?'}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -543,7 +586,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 <button
                   type="button"
                   onClick={() => handleQuickQuestion('explain_reports')}
-                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-all flex items-center justify-between active:scale-98 cursor-pointer"
+                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-colors duration-150 flex items-center justify-between active:scale-98 cursor-pointer"
                 >
                   <span className="truncate">{language === 'hi' ? 'रिपोर्ट स्थिति' : 'Report status'}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -552,7 +595,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 <button
                   type="button"
                   onClick={() => handleQuickQuestion('how_called')}
-                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-all flex items-center justify-between active:scale-98 cursor-pointer"
+                  className="min-h-[44px] px-3 py-2 text-left bg-slate-50 hover:bg-teal-50 active:bg-teal-100 border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold text-slate-800 hover:text-teal-900 transition-colors duration-150 flex items-center justify-between active:scale-98 cursor-pointer"
                 >
                   <span className="truncate">{language === 'hi' ? 'मेरी बारी कब?' : 'How am I called?'}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -570,12 +613,12 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 value={inputValue}
                 onChange={e => setInputValue(e.target.value)}
                 placeholder={language === 'hi' ? 'कमरा, फास्टिंग या रिपोर्ट पूछें...' : 'Ask Q-Bie (room, fasting, test)...'}
-                className="flex-1 h-11 px-3.5 bg-white border border-slate-300 rounded-2xl text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-all"
+                className="flex-1 h-11 px-3.5 bg-white border border-slate-300 rounded-2xl text-base text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-colors duration-150"
               />
               <button
                 type="submit"
                 disabled={!inputValue.trim()}
-                className="w-11 h-11 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-95 disabled:opacity-40 text-white flex items-center justify-center transition-all shadow-md shrink-0 cursor-pointer"
+                className="w-11 h-11 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-95 disabled:opacity-40 text-white flex items-center justify-center transition-colors duration-150 shadow-md shrink-0 cursor-pointer"
                 aria-label="Send message"
               >
                 <Send className="w-4 h-4" />
@@ -603,10 +646,10 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-xs tracking-tight">Q-Bie AI Mascot</h3>
+                  <h3 className="font-bold text-xs tracking-tight">Q-Bie AI Assistant</h3>
                   <span className="text-[9px] font-bold bg-emerald-400 text-slate-950 px-1.5 rounded-full flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" />
-                    <span>Groq Live</span>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-700" />
+                    <span>Queue Sync</span>
                   </span>
                 </div>
                 <p className="text-[10px] text-teal-100 flex items-center gap-1">
@@ -717,12 +760,13 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
               value={inputValue}
               onChange={e => setInputValue(e.target.value)}
               placeholder={language === 'hi' ? 'फास्टिंग, कमरा या रिपोर्ट के बारे में पूछें...' : 'Ask Q-Bie anything (fasting, room, reports)...'}
-              className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-base md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-transparent transition-colors duration-150"
+              className="w-full sm:flex-1 h-10 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-base md:text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:border-transparent transition-colors duration-150"
             />
             <button
               type="submit"
               disabled={!inputValue.trim()}
-              className="p-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white transition-all shadow-2xs cursor-pointer"
+              aria-label="Send message to Q-Bie"
+              className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white transition-colors duration-150 shadow-2xs cursor-pointer flex items-center justify-center shrink-0"
             >
               <Send className="w-3 h-3" />
             </button>

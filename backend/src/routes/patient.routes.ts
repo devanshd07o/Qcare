@@ -1,5 +1,6 @@
 import { Router, Response } from 'express';
 import { z } from 'zod';
+import { env } from '../config/env';
 import { prisma } from '../config/prisma';
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth';
 import { generateUHID, generateQRSessionId, issueVisitPass } from '../utils/auth';
@@ -63,14 +64,18 @@ router.post('/', requireAuth, requireRole('doctor', 'admin'), async (req: AuthRe
 
 // GET /api/patients
 router.get('/', requireAuth, requireRole('doctor', 'admin', 'lab_tech'), async (req: AuthRequest, res: Response): Promise<void> => {
-  const q = String(req.query['q'] ?? '');
+  const q = String(req.query['q'] ?? '').trim();
   const page = parseInt(String(req.query['page'] ?? '1'), 10);
   const limit = Math.min(parseInt(String(req.query['limit'] ?? '20'), 10), 100);
   const skip = (page - 1) * limit;
+  const isPostgres = /^postgres(ql)?:\/\//i.test(env.DATABASE_URL);
+  const containsQ = isPostgres
+    ? ({ contains: q, mode: 'insensitive' } as unknown as { contains: string })
+    : { contains: q };
 
   const where = {
     hospitalId: req.hospitalId,
-    ...(q ? { OR: [{ name: { contains: q } }, { uhid: { contains: q } }, { contact: { contains: q } }] } : {}),
+    ...(q ? { OR: [{ name: containsQ }, { uhid: containsQ }, { contact: containsQ }] } : {}),
   };
 
   const [patients, total] = await Promise.all([

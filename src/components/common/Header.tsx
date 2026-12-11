@@ -5,10 +5,12 @@ import { REGISTERED_HOSPITALS } from '../../data/mockHospitalData';
 import {
   Stethoscope,
   FlaskConical,
-  LogOut,
   User,
   ArrowLeft,
-  Pill
+  Pill,
+  Menu,
+  LogOut,
+  Building2
 } from 'lucide-react';
 
 const ROLE_ICON = {
@@ -37,10 +39,14 @@ export const Header: React.FC = () => {
   const {
     currentHospital,
     currentUser,
+    selectedPatient,
     activeRole,
     navigationHistory,
+    navigateBack,
     signOut,
-    navigateBack
+    mobileSidebarOpen,
+    mobileSidebarBadgeCount,
+    toggleMobileSidebar
   } = useHospitalStore();
 
   const [avatarFailed, setAvatarFailed] = React.useState(false);
@@ -74,51 +80,74 @@ export const Header: React.FC = () => {
     navigateBack();
   };
 
+  const mobileContextLabel =
+    activeRole === 'patient'
+      ? selectedPatient?.name || currentUser?.name || ''
+      : currentUser?.name || '';
+
   return (
-    <header className="fixed inset-x-0 top-0 z-40 select-none qc-clinical-header">
-      <div
-        className={`${
-          isDoctorPortal ? 'w-full px-4 sm:px-6' : 'mx-auto max-w-7xl px-4 sm:px-6'
-        } flex h-16 items-center justify-between gap-4`}
-      >
-        {/* Left Zone: Back (when navigated) + Clean Qcare Logo + 17px Semibold Inter Hospital Name */}
-        <div className="flex min-w-0 items-center gap-3">
+    <header className="fixed inset-x-0 top-0 z-40 select-none bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] qc-clinical-header">
+      {/* Primary Row: Side Menu + Back + Qcare Logo + Desktop Hospital Name + Right Auth Controls */}
+      <div className="w-full px-3 md:px-6 flex h-12 md:h-16 items-center justify-between gap-2 md:gap-4">
+        <div className="flex min-w-0 items-center gap-2 md:gap-3">
+          {currentUser && (
+            <button
+              type="button"
+              onClick={toggleMobileSidebar}
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="portal-mobile-drawer"
+              aria-label="Open navigation menu"
+              data-testid="mobile-sidebar-trigger"
+              className="md:hidden relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#102A43] text-white hover:bg-[#193C5C] active:translate-y-px transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087C80]"
+            >
+              <Menu className="w-[18px] h-[18px]" strokeWidth={1.75} />
+              {mobileSidebarBadgeCount > 0 && (
+                <span
+                  aria-label={`${mobileSidebarBadgeCount} updates`}
+                  className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-[#087C80] text-white border border-white text-[9px] font-semibold leading-none flex items-center justify-center tabular-nums"
+                >
+                  {mobileSidebarBadgeCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {canStepBackInSession && (
             <button
               type="button"
               onClick={handleSafeBack}
               aria-label="Back to previous view"
               data-tooltip="Back"
-              className="group flex h-8 items-center gap-1 rounded-[8px] px-2 text-xs font-medium text-[#64748B] transition-colors duration-150 hover:bg-[#F5F7FA] hover:text-[#0F172A] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087C80]"
+              className="group flex h-8 items-center gap-1 rounded-[8px] px-1.5 md:px-2 text-xs font-medium text-[#64748B] transition-colors duration-150 hover:bg-[#F5F7FA] hover:text-[#0F172A] cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087C80]"
             >
               <ArrowLeft
                 className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5"
                 strokeWidth={1.75}
               />
-              <span className="hidden sm:inline">Back</span>
+              <span className="hidden md:inline">Back</span>
             </button>
           )}
 
           <img
             src="/logo-glossy.png"
             alt="Qcare"
-            className="h-7 w-auto object-contain shrink-0"
+            className="h-6 md:h-7 w-auto object-contain shrink-0"
             draggable={false}
           />
 
-          <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-[#E2E8F0] shrink-0" />
+          <span aria-hidden="true" className="hidden md:block h-5 w-px bg-[#E2E8F0] shrink-0" />
 
-          <span className="truncate text-[15px] sm:text-[17px] font-semibold tracking-[-0.015em] text-[#0F172A]">
+          <span className="hidden md:block truncate text-[17px] font-semibold tracking-[-0.015em] text-[#0F172A]">
             {currentHospital.name}
           </span>
         </div>
 
-        {/* Right Zone: Doctor Profile in Top-Right (no Sign out in Doctor header), Identity + Sign out for Other Portals */}
-        <div className="flex shrink-0 items-center gap-3">
+        {/* Right Zone: User Identity + Compact Mobile Sign Out */}
+        <div className="flex shrink-0 items-center gap-2 md:gap-3">
           {currentUser && (
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 md:gap-2.5">
               {currentUser.role === 'doctor' ? (
-                <div className="h-10 w-10 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden shrink-0 flex items-center justify-center">
+                <div className="h-8 w-8 md:h-10 md:w-10 rounded-[8px] border border-[#E2E8F0] bg-[#F8FAFC] overflow-hidden shrink-0 flex items-center justify-center">
                   {doctorAvatar && !avatarFailed ? (
                     <img
                       src={doctorAvatar}
@@ -133,12 +162,12 @@ export const Header: React.FC = () => {
                   )}
                 </div>
               ) : (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F7FA] text-[#0F172A] border border-[#E2E8F0]">
+                <div className="flex h-8 w-8 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-[8px] bg-[#F5F7FA] text-[#0F172A] border border-[#E2E8F0]">
                   <RoleIcon className="h-4 w-4" strokeWidth={1.75} />
                 </div>
               )}
 
-              <div className="hidden text-left sm:block leading-tight">
+              <div className="hidden text-left md:block leading-tight">
                 <span className="block max-w-[190px] truncate text-[14px] font-medium text-[#0F172A]">
                   {currentUser.name}
                 </span>
@@ -150,24 +179,37 @@ export const Header: React.FC = () => {
                     : currentUser.identifier}
                 </span>
               </div>
-            </div>
-          )}
 
-          {currentUser && !isDoctorPortal && (
-            <>
-              <span aria-hidden="true" className="hidden sm:block h-5 w-px bg-[#E2E8F0]" />
               <button
                 type="button"
                 onClick={signOut}
-                data-tooltip="Sign out"
-                className="flex h-9 items-center gap-1.5 rounded-[8px] border border-[#E2E8F0] bg-white px-3 text-xs font-medium text-[#0F172A] transition-colors duration-150 hover:bg-[#F5F7FA] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087C80]"
+                aria-label="Sign out"
+                className="md:hidden inline-flex h-8 items-center gap-1 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] px-2 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors duration-150 cursor-pointer shrink-0"
               >
-                <LogOut className="h-3.5 w-3.5 text-[#64748B]" strokeWidth={1.75} />
-                <span className="hidden sm:inline">Sign out</span>
+                <LogOut className="h-3.5 w-3.5 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                <span>Exit</span>
               </button>
-            </>
+            </div>
           )}
         </div>
+      </div>
+
+      {/* Compact Mobile Subheader: Dedicated Hospital Name + Active Patient/Staff Context */}
+      <div
+        data-testid="mobile-subheader"
+        className="md:hidden h-8 px-3 bg-[var(--bg-surface-subtle)] border-t border-[var(--border-subtle)] flex items-center justify-between gap-2"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Building2 className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.75} />
+          <span className="truncate text-[12px] font-semibold text-[var(--text-primary)] leading-[1.2]">
+            {currentHospital.name}
+          </span>
+        </div>
+        {mobileContextLabel && (
+          <span className="shrink-0 max-w-[130px] truncate text-[11px] font-medium text-[var(--text-secondary)] leading-[1.2] tabular-nums">
+            {mobileContextLabel}
+          </span>
+        )}
       </div>
     </header>
   );

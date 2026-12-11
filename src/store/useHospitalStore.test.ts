@@ -34,6 +34,8 @@ import {
   loginPharmacistAction,
   applyExternalSyncAction,
   importVisitsAction,
+  upsertPublicPatientPassAction,
+  manuallySwitchNextTestAction,
   getHospitalState,
   getMemoizedRoutingPlan,
   belongsToHospital,
@@ -1297,5 +1299,77 @@ describe('Visit import', () => {
     expect(queueTokens).toHaveLength(1);
     expect(queueTokens[0].patientId).toBe(patients[0].id);
     expect(loginAsPatientWithSessionAction(patients[0].qrSessionId)).toBe(true);
+  });
+});
+
+describe('Patient Portal Live Queue Telemetry & Manual Room Switch', () => {
+  beforeEach(() => {
+    resetToCleanSlateAction();
+  });
+
+  it('merges hospitalActiveTokens on public pass load and updates live queue timestamp', () => {
+    loginAsPatientWithSessionAction('QC-9411');
+    const s0 = getHospitalState();
+    const rameshwar = s0.patients.find(p => p.id === 'pat-rameshwar')!;
+    const fetchedAt = '2026-12-09T01:00:00.000Z';
+
+    upsertPublicPatientPassAction({
+      hospitalCode: 'MAX-01',
+      fetchedAt,
+      patient: rameshwar,
+      tokens: s0.queueTokens.filter(t => t.patientId === rameshwar.id),
+      hospitalActiveTokens: [
+        {
+          id: 'peer-tok-ecg-1',
+          tokenNumber: 'E-91',
+          patientId: 'queue-peer-1',
+          hospitalId: s0.currentHospital.id,
+          hospitalCode: 'MAX-01',
+          patientName: 'In Queue',
+          patientUhid: '',
+          patientAge: 0,
+          patientGender: 'Other',
+          testId: 'test-ecg',
+          testName: 'Heart Rhythm (ECG)',
+          departmentId: 'dept-cardio',
+          roomNo: 'Room 104',
+          priority: 'standard',
+          doctorPriority: 'normal',
+          status: 'waiting',
+          issuedAt: '01:00 AM',
+          queuePosition: 2,
+          estimatedWaitMinutes: 6
+        }
+      ],
+      reports: [],
+      prescriptions: [],
+      dispenses: []
+    });
+
+    const s1 = getHospitalState();
+    expect(s1.lastQueueSyncAt).toBe(fetchedAt);
+    expect(s1.updatedAtMs).toBeGreaterThan(0);
+    expect(s1.queueTokens.some(t => t.id === 'peer-tok-ecg-1')).toBe(true);
+  });
+
+  it('manuallySwitchNextTestAction switches destination and null restores shortest-wait auto-route', () => {
+    loginDoctorAction('Dr. Ananya Sen', undefined, 'Chamber 204', '', '', '1234', 'MAX-01');
+    const pat = registerPatientAction({
+      name: 'Multi Test Patient',
+      age: 45,
+      gender: 'Male',
+      contact: '9811998877',
+      chiefComplaint: 'Chest pain and labs'
+    });
+    prescribeTestsAction(pat.id, ['test-cbc', 'test-ecg'], 'normal');
+
+    const beforeSwitch = getHospitalState().patients.find(p => p.id === pat.id)!;
+    expect(beforeSwitch.prescribedTests).toHaveLength(2);
+
+    manuallySwitchNextTestAction(pat.id, 'test-cbc');
+    expect(getHospitalState().patients.find(p => p.id === pat.id)?.currentLockedDestinationTestId).toBe('test-cbc');
+
+    manuallySwitchNextTestAction(pat.id, null);
+    expect(getHospitalState().patients.find(p => p.id === pat.id)?.currentLockedDestinationTestId).toBeUndefined();
   });
 });

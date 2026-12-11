@@ -122,6 +122,12 @@ export const authApi = {
       body: JSON.stringify({ email, password }),
     }),
 
+  stationLogin: (hospitalCode: string, role: 'doctor' | 'lab_tech' | 'pharmacist', pin: string) =>
+    apiFetch<{ user: ApiUser; hospital: ApiHospital; accessToken: string; refreshToken: string }>('/auth/station-login', {
+      method: 'POST',
+      body: JSON.stringify({ hospitalCode, role, pin }),
+    }),
+
   register: (data: RegisterPayload) =>
     apiFetch<{ user: ApiUser; accessToken: string; refreshToken: string }>('/auth/register', {
       method: 'POST',
@@ -458,6 +464,104 @@ export interface ApiAnalytics {
   activeTokens: number;
   totalReports: number;
 }
+
+export interface WorkspaceSnapshot {
+  hospital: ApiHospital;
+  patients: any[];
+  queueTokens: any[];
+  clinicalReports: any[];
+  prescriptions: any[];
+  dispenseRecords: any[];
+}
+
+export const workspaceApi = {
+  getSnapshot: (hospitalCode: string) =>
+    apiFetch<WorkspaceSnapshot>(`/workspace/${encodeURIComponent(hospitalCode)}`, { cache: 'no-store' }),
+
+  registerPatient: (payload: Record<string, unknown>) =>
+    apiFetch<{ patient: any; tokens: any[] }>('/workspace/patients', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateVisit: (patientId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ patient: any; tokens: any[] }>(`/workspace/patients/${encodeURIComponent(patientId)}/visit`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  dischargePatient: (patientId: string, payload: Record<string, unknown>) =>
+    apiFetch<{ discharged: boolean; prescription: any | null }>(`/workspace/patients/${encodeURIComponent(patientId)}/discharge`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateTokenStatus: (tokenId: string, status: string) =>
+    apiFetch<{ token: ApiQueueToken }>(`/workspace/tokens/${encodeURIComponent(tokenId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  submitLabReport: (payload: Record<string, unknown>) =>
+    apiFetch<{ report: ApiLabReport }>('/workspace/lab-report', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifyReport: (reportId: string, doctorNotes: string, doctorSignature: string) =>
+    apiFetch<{ report: ApiLabReport }>(`/lab/reports/${encodeURIComponent(reportId)}/verify`, {
+      method: 'PATCH',
+      body: JSON.stringify({ doctorNotes, doctorSignature }),
+    }),
+
+  publicPassLookup: (query: string, hospitalCode?: string) =>
+    apiFetch<{
+      matches?: Array<{ id: string; name: string; uhid: string; qrSessionId: string; opdTokenNumber: string; hospitalCode: string }>;
+      hospital?: ApiHospital;
+      fetchedAt?: string;
+      patient?: any;
+      tokens?: any[];
+      hospitalActiveTokens?: any[];
+      reports?: any[];
+      prescriptions?: any[];
+      dispenses?: any[];
+    }>(`/workspace/public-pass/${encodeURIComponent(query)}${hospitalCode ? `?hospital=${encodeURIComponent(hospitalCode)}` : ''}`, {
+      cache: 'no-store',
+    }, false),
+
+  submitExternalPatientReport: (
+    query: string,
+    data: {
+      hospitalCode?: string;
+      testId?: string;
+      testName: string;
+      labName?: string;
+      summary: string;
+      notes?: string;
+      metrics?: { label: string; value: string; unit?: string; normalRange?: string; flag?: 'normal' | 'high' | 'low' | 'critical' }[];
+    }
+  ) =>
+    apiFetch<{
+      hospital?: ApiHospital;
+      patient?: any;
+      tokens?: any[];
+      reports?: any[];
+      prescriptions?: any[];
+      dispenses?: any[];
+    }>(`/workspace/public-pass/${encodeURIComponent(query)}/external-report`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }, false),
+
+  updatePublicPassNextTest: (query: string, testId: string | null, hospitalCode?: string) =>
+    apiFetch<{
+      patientId: string;
+      currentLockedDestinationTestId: string;
+    }>(`/workspace/public-pass/${encodeURIComponent(query)}/next-test`, {
+      method: 'PUT',
+      body: JSON.stringify({ testId, hospitalCode }),
+    }, false),
+};
 
 // ── Payload types
 export interface RegisterPayload {

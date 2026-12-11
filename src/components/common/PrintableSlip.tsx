@@ -83,8 +83,8 @@ export const PrintableSlip: React.FC<PrintableSlipProps> = ({
     // Overlay — light washout, no blur, background fully visible
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 print:static print:p-0"
-      style={{ background: 'rgba(15,23,42,0.18)' }}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 print:static print:p-0"
+      style={{ background: 'rgba(16,42,67,0.16)' }}
     >
       {/*
         Wrapper div — relative, same max-width as card.

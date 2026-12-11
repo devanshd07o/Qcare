@@ -10,8 +10,15 @@ import {
   addDays,
 } from '../utils/auth';
 import { requireAuth, requireRole, AuthRequest } from '../middleware/auth';
+import { findHospitalByCodeOrAlias } from '../utils/hospitalMapping';
 
 const router = Router();
+
+const stationLoginSchema = z.object({
+  hospitalCode: z.string().min(2).max(40),
+  role: z.enum(['doctor', 'lab_tech', 'pharmacist']),
+  pin: z.string().min(4).max(12),
+});
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -38,6 +45,7 @@ router.post('/register', requireAuth, requireRole('admin'), async (req: AuthRequ
   }
 
   const { hospitalCode, role, name, email, password, identifier, speciality, gender } = result.data;
+  const normalizedEmail = email.trim().toLowerCase();
 
   const hospital = await prisma.hospital.findUnique({ where: { code: hospitalCode.toUpperCase() } });
   if (!hospital || hospital.id !== req.hospitalId) {
@@ -45,7 +53,7 @@ router.post('/register', requireAuth, requireRole('admin'), async (req: AuthRequ
     return;
   }
 
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
     res.status(409).json({ error: 'Email already registered' });
     return;
@@ -57,7 +65,7 @@ router.post('/register', requireAuth, requireRole('admin'), async (req: AuthRequ
       hospitalId: hospital.id,
       role,
       name,
-      email,
+      email: normalizedEmail,
       passwordHash,
       identifier,
       speciality: speciality ?? '',
@@ -89,9 +97,10 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   }
 
   const { email, password } = result.data;
+  const normalizedEmail = email.trim().toLowerCase();
 
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email: normalizedEmail },
     select: { id: true, name: true, email: true, role: true, hospitalId: true, identifier: true, passwordHash: true, isActive: true, gender: true, avatar: true, speciality: true },
   });
 
@@ -119,6 +128,51 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
   const hospital = await prisma.hospital.findUnique({
     where: { id: user.hospitalId },
     select: { id: true, name: true, code: true, shortName: true, tagline: true, address: true, city: true, contactNumber: true },
+  });
+
+  res.json({ user: safeUser, hospital, accessToken, refreshToken });
+});
+
+// POST /api/auth/station-login (PIN-authenticated terminal session for seeded hospital roles)
+router.post('/station-login', async (req: Request, res: Response): Promise<void> => {
+  const result = stationLoginSchema.safeParse(req.body);
+  if (!result.success) {
+    res.status(400).json({ error: 'Invalid station login request' });
+    return;
+  }
+
+  const { hospitalCode, role, pin } = result.data;
+  const hospital = await findHospitalByCodeOrAlias(hospitalCode);
+  if (!hospital || !hospital.isActive) {
+    res.status(404).json({ error: `Hospital "${hospitalCode}" not found` });
+    return;
+  }
+
+  const user = await prisma.user.findFirst({
+    where: { hospitalId: hospital.id, role, isActive: true },
+    select: {
+      id: true, name: true, email: true, role: true, hospitalId: true,
+      identifier: true, pinHash: true, gender: true, avatar: true, speciality: true,
+    },
+  });
+
+  if (!user || !user.pinHash) {
+    res.status(401).json({ error: 'Station PIN authentication is not configured for this hospital.' });
+    return;
+  }
+
+  const validPin = await verifyPassword(pin, user.pinHash);
+  if (!validPin) {
+    res.status(401).json({ error: 'Invalid PIN. Please try again.' });
+    return;
+  }
+
+  const { pinHash: _ph, ...safeUser } = user;
+  const accessToken = signAccessToken(user.id, user.role, user.hospitalId);
+  const refreshToken = signRefreshToken(user.id);
+
+  await prisma.refreshToken.create({
+    data: { userId: user.id, token: refreshToken, expiresAt: addDays(new Date(), 7) },
   });
 
   res.json({ user: safeUser, hospital, accessToken, refreshToken });

@@ -1,5 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useHospitalStore } from '../../store/useHospitalStore';
+import {
+  useHospitalStore,
+  hydrateHospitalWorkspaceAction,
+  upsertPublicPatientPassAction,
+} from '../../store/useHospitalStore';
+import { authenticateStationBackend, fetchHospitalSnapshotFromBackend } from '../../api/syncBridge';
+import { workspaceApi } from '../../api/client';
 import { askQBiePublicAI, getPublicClinicalFallback } from '../../engine/groqService';
 import { REGISTERED_HOSPITALS, findHospitalByQuery } from '../../data/mockHospitalData';
 import { Hospital } from '../../types';
@@ -226,7 +232,7 @@ const PinInput: React.FC<PinInputProps> = ({
             onKeyDown={e => handleKeyDown(idx, e)}
             onPaste={handlePaste}
             placeholder=""
-            className="w-11 h-11 sm:w-12 sm:h-12 text-center text-base sm:text-lg font-bold rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-slate-900 bg-white shadow-xs outline-none disabled:bg-slate-100 disabled:cursor-not-allowed transition-all"
+            className="w-11 h-11 sm:w-12 sm:h-12 text-center text-base sm:text-lg font-bold rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-slate-900 bg-white shadow-xs outline-none disabled:bg-slate-100 disabled:cursor-not-allowed transition-[border-color,box-shadow,background-color] duration-150"
           />
         ))}
       </div>
@@ -279,7 +285,7 @@ const BaySelect: React.FC<BaySelectProps> = ({ bays, value, onChange, disabled =
         onClick={() => setIsOpen(prev => !prev)}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        className={`w-full h-11 px-3.5 bg-white rounded-xl border text-left flex items-center justify-between text-sm transition-all cursor-pointer focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 shadow-xs ${
+        className={`w-full h-11 px-3.5 bg-white rounded-xl border text-left flex items-center justify-between text-sm transition-[border-color,box-shadow] duration-150 cursor-pointer focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 shadow-xs ${
           isOpen ? 'border-teal-600 ring-2 ring-teal-500/20' : 'border-slate-300 hover:border-slate-400'
         } ${disabled ? 'bg-slate-100 cursor-not-allowed' : ''}`}
       >
@@ -747,7 +753,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
   };
 
   // Staff Submit
-  const handleStaffSubmit = (e: React.FormEvent) => {
+  const handleStaffSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -772,8 +778,12 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
     }
 
     setLoading(true);
-
-    setTimeout(() => {
+    try {
+      const authRes = await authenticateStationBackend(selectedHospital.code, 'doctor', joinedPin);
+      if (!authRes.ok && !authRes.unreachable) {
+        setError(authRes.error);
+        return;
+      }
       const res = loginDoctor(
         selectedHospital.doctorName || 'Dr. Attending Physician',
         selectedHospital.name,
@@ -781,17 +791,26 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
         staffMobile,
         undefined,
         joinedPin,
-        selectedHospital.id
+        selectedHospital.id,
+        { preserveBackendSession: authRes.ok }
       );
-      setLoading(false);
       if (!res.success) {
         setError(res.error || 'Authentication failed.');
+        return;
       }
-    }, 200);
+      if (authRes.ok) {
+        const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
+        if (snap) hydrateHospitalWorkspaceAction(snap);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to connect to hospital workspace.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Lab Submit
-  const handleLabSubmit = (e: React.FormEvent) => {
+  const handleLabSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -814,18 +833,32 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
     const targetStaff = labStaffId.trim() || 'TECH-01';
 
     setLoading(true);
-
-    setTimeout(() => {
-      const res = loginLabTech(targetStaff, targetBay, joinedPin, selectedHospital.id);
-      setLoading(false);
+    try {
+      const authRes = await authenticateStationBackend(selectedHospital.code, 'lab_tech', joinedPin);
+      if (!authRes.ok && !authRes.unreachable) {
+        setError(authRes.error);
+        return;
+      }
+      const res = loginLabTech(targetStaff, targetBay, joinedPin, selectedHospital.id, {
+        preserveBackendSession: authRes.ok,
+      });
       if (!res.success) {
         setError(res.error || 'Authentication failed.');
+        return;
       }
-    }, 200);
+      if (authRes.ok) {
+        const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
+        if (snap) hydrateHospitalWorkspaceAction(snap);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to connect to laboratory station.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Pharmacy Submit
-  const handlePharmacySubmit = (e: React.FormEvent) => {
+  const handlePharmacySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -847,18 +880,32 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
     const targetPharmacist = pharmName.trim() || 'Duty Pharmacist';
     const targetDispensary = pharmacyStationName.trim() || `${selectedHospital.shortName} Pharmacy`;
     setLoading(true);
-
-    setTimeout(() => {
-      const res = loginPharmacist(targetPharmacist, targetDispensary, joinedPin, selectedHospital.id);
-      setLoading(false);
+    try {
+      const authRes = await authenticateStationBackend(selectedHospital.code, 'pharmacist', joinedPin);
+      if (!authRes.ok && !authRes.unreachable) {
+        setError(authRes.error);
+        return;
+      }
+      const res = loginPharmacist(targetPharmacist, targetDispensary, joinedPin, selectedHospital.id, {
+        preserveBackendSession: authRes.ok,
+      });
       if (!res.success) {
         setError(res.error || 'Authentication failed.');
+        return;
       }
-    }, 200);
+      if (authRes.ok) {
+        const snap = await fetchHospitalSnapshotFromBackend(selectedHospital.code);
+        if (snap) hydrateHospitalWorkspaceAction(snap);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to connect to pharmacy dispensary.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Patient Submit
-  const handlePatientSubmit = (e: React.FormEvent) => {
+  const handlePatientSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setPatientMatches([]);
@@ -873,22 +920,44 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
     }
 
     setLoading(true);
-    setTimeout(() => {
-      const res = loginPatientLookup(query);
-      setLoading(false);
-      if (!res.success) {
-        setError(res.error || 'Patient record not found. Verify your Token, UHID, Name, or Mobile number.');
-      } else if (res.patients && res.patients.length > 1) {
-        setPatientMatches(
-          res.patients.map(p => ({
-            id: p.id,
-            name: p.name,
-            uhid: p.uhid,
-            opdTokenNumber: p.opdTokenNumber
-          }))
-        );
+    try {
+      const remote = await workspaceApi.publicPassLookup(query, selectedHospital?.code);
+      if (remote.matches && remote.matches.length > 1) {
+        setPatientMatches(remote.matches);
+        return;
       }
-    }, 200);
+      if (remote.patient) {
+        upsertPublicPatientPassAction({
+          hospitalCode: remote.hospital?.code,
+          fetchedAt: remote.fetchedAt,
+          patient: remote.patient,
+          tokens: remote.tokens || [],
+          hospitalActiveTokens: remote.hospitalActiveTokens || [],
+          reports: remote.reports || [],
+          prescriptions: remote.prescriptions || [],
+          dispenses: remote.dispenses || [],
+        });
+        return;
+      }
+    } catch {
+      // Fall back to local store lookup (name search or offline store)
+    } finally {
+      setLoading(false);
+    }
+
+    const res = loginPatientLookup(query);
+    if (!res.success) {
+      setError(res.error || 'Patient record not found. Verify your Token, UHID, Name, or Mobile number.');
+    } else if (res.patients && res.patients.length > 1) {
+      setPatientMatches(
+        res.patients.map(p => ({
+          id: p.id,
+          name: p.name,
+          uhid: p.uhid,
+          opdTokenNumber: p.opdTokenNumber,
+        }))
+      );
+    }
   };
 
   // Diagnostic Bay Options
@@ -905,7 +974,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
       {/* ==========================================
           1. STATIC TOP HEADER (Blends seamlessly with page)
       ========================================== */}
-      <header className="flex-none h-14 sm:h-16 bg-white/70 backdrop-blur-md border-b border-slate-200/40 px-4 sm:px-8 flex items-center justify-between z-30 transition-all">
+      <header className="flex-none h-14 sm:h-16 bg-white/70 backdrop-blur-md border-b border-slate-200/40 px-4 sm:px-8 flex items-center justify-between z-30 transition-colors duration-150">
         {/* Top Left: User's Official Glossy Qcare Brand Mark */}
         <div className="flex items-center">
           <img
@@ -918,15 +987,13 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
         {/* Top Right: Translation Dropdown & Help Modal Trigger */}
         <div className="flex items-center gap-3 sm:gap-4">
           
-          {(import.meta.env.DEV || import.meta.env.VITE_API_URL) &&
-            <a href="/visits" className="text-sm font-medium text-teal-800 underline">Hospital visits</a>}
           {/* Translation Dropdown Trigger */}
           <div className="relative" ref={langMenuRef}>
             <button
               type="button"
               onClick={() => setShowLangMenu(prev => !prev)}
               aria-label="Change language"
-              className="min-h-[36px] px-3 py-1.5 flex items-center gap-2 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-medium text-slate-700 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-600/30 shadow-2xs"
+              className="min-h-[36px] px-3 py-1.5 flex items-center gap-2 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/80 text-xs font-medium text-slate-700 transition-colors duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-600/30 shadow-2xs"
             >
               <Globe className="w-4 h-4 text-slate-500" />
               <span className="font-semibold text-slate-800">{lang === 'hi' ? 'हिंदी' : 'English'}</span>
@@ -971,9 +1038,10 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
-            className="text-xs font-medium text-slate-500 hover:text-teal-700 cursor-pointer transition-colors hidden sm:block"
+            className="min-h-[36px] px-2.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-teal-700 cursor-pointer transition-colors duration-150 rounded-lg hover:bg-slate-100/80"
           >
-            {lang === 'hi' ? 'सहायता' : 'Help'}
+            <HelpCircle className="w-4 h-4 text-teal-700" />
+            <span>{lang === 'hi' ? 'सहायता' : 'Help'}</span>
           </button>
         </div>
       </header>
@@ -1022,16 +1090,16 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
               onMouseEnter={() => setIsPaused(true)}
               onMouseLeave={() => setIsPaused(false)}
             >
-              {/* QCare Platform Stamp */}
-              <div className="absolute top-4 left-5 z-20 flex items-center gap-2.5 pointer-events-none">
-                <div className="w-8 h-8 rounded-xl bg-slate-900/80 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs p-1">
+              {/* QCare Platform Stamp — high-contrast translucent pill over bright photography */}
+              <div className="absolute top-3.5 left-4 z-20 flex items-center gap-2.5 pointer-events-none rounded-xl bg-slate-950/65 backdrop-blur-md px-2.5 py-1.5 border border-white/15 shadow-sm">
+                <div className="w-7 h-7 rounded-lg bg-slate-900/90 flex items-center justify-center border border-white/20 p-1">
                   <img src="/logo-gradient.png" alt="Qcare" className="w-full h-full object-contain" />
                 </div>
                 <div className="flex flex-col">
                   <span className="text-white font-bold text-xs tracking-tight leading-none font-sans">
                     QCare
                   </span>
-                  <span className="text-slate-300 text-[10px] leading-tight mt-0.5 font-sans">
+                  <span className="text-slate-200 text-[10px] leading-tight mt-0.5 font-sans">
                     Diagnostic Flow
                   </span>
                 </div>
@@ -1106,7 +1174,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                           key={idx}
                           type="button"
                           onClick={() => setActiveSlide(idx)}
-                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          className={`h-1.5 rounded-full transition-[width,background-color] duration-150 cursor-pointer ${
                             idx === activeSlide ? 'w-8 bg-teal-400' : 'w-2 bg-white/35 hover:bg-white/60'
                           }`}
                           aria-label={`Slide ${idx + 1}`}
@@ -1334,7 +1402,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                       
                       {/* Quick Search & Code Filter inside Menu */}
                       <div className="p-2 border-b border-slate-100 bg-white shrink-0">
-                        <div className="flex items-center gap-2 px-2.5 h-8 bg-slate-50 border border-slate-200 rounded-lg focus-within:border-teal-600 focus-within:bg-white transition-all">
+                        <div className="flex items-center gap-2 px-2.5 h-8 bg-slate-50 border border-slate-200 rounded-lg focus-within:border-teal-600 focus-within:bg-white transition-colors duration-150">
                           <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <input
                             type="text"
@@ -1370,7 +1438,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                                 key={hosp.id}
                                 type="button"
                                 onClick={() => handleSelectHospital(hosp)}
-                                className={`w-full text-left px-2.5 py-2 rounded-xl transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                                className={`w-full text-left px-2.5 py-2 rounded-xl transition-colors duration-150 cursor-pointer flex items-center justify-between gap-2.5 ${
                                   isSelected
                                     ? 'bg-teal-50 border border-teal-200/90 text-teal-950 font-semibold shadow-2xs'
                                     : 'hover:bg-slate-50 border border-transparent text-slate-800'
@@ -1466,7 +1534,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-10 mt-1 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-all shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                    className="w-full h-10 mt-1 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
                   >
                     {loading ? (
                       <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1525,7 +1593,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full h-11 mt-2 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-all shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                    className="w-full h-11 mt-2 bg-teal-700 hover:bg-teal-800 active:bg-teal-900 text-white font-semibold text-sm rounded-xl transition-colors duration-150 shadow-md shadow-teal-900/10 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
                   >
                     {loading ? (
                       <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -1739,14 +1807,14 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
                 }
           }
           className={`${
-            qbieCustomPosition ? '' : 'bottom-3 right-3 sm:bottom-6 sm:right-6'
+            qbieCustomPosition ? '' : 'bottom-12 right-3 sm:bottom-14 sm:right-6'
           } z-40 flex items-center select-none`}
         >
-          {/* Floating Notification Balloon (Dismissible with 'X' Cut Button) */}
+          {/* Floating Notification Balloon — hidden on small phones so it never occludes carousel content */}
           {showNotificationPrompt && (
             <div
               onClick={() => setShowQbieChat(true)}
-              className={`absolute cursor-pointer bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200/90 p-2 sm:p-3 pr-6 sm:pr-8 hover:shadow-2xl hover:border-teal-300 transition-all group animate-fadeIn ${
+              className={`hidden sm:block absolute cursor-pointer bg-white/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200/90 p-3 pr-8 hover:shadow-2xl hover:border-teal-300 transition-[box-shadow,border-color] duration-150 group animate-fadeIn ${
                 typeof window !== 'undefined' && window.innerWidth < 640
                   ? 'bottom-full mb-1.5 right-0 max-w-[190px]'
                   : qbieCustomPosition && qbieCustomPosition.x <= (typeof window !== 'undefined' ? window.innerWidth / 2 : 400)
@@ -1983,7 +2051,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#102A43]/[0.16] flex items-center justify-center p-4"
           onClick={() => setShowHowItWorks(false)}
         >
           <div
@@ -2034,7 +2102,7 @@ export const AuthScreen: React.FC<{ customImage?: string }> = ({ customImage }) 
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] bg-[#102A43]/[0.16] flex items-center justify-center p-4"
           onClick={() => setShowHelpModal(false)}
         >
           <div
