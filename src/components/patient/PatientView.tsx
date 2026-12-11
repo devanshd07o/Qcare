@@ -27,6 +27,7 @@ import { PatientHealthCardModal } from './PatientHealthCardModal';
 import { PatientHistoryTimeline } from './PatientHistoryTimeline';
 import { calculateDepartmentCurrentWait } from '../../engine/queueRouter';
 import { RouteStep } from '../../types';
+import { useGlobalShortcuts, isEditableEventTarget } from '../../utils/keyboardShortcuts';
 
 export const PatientView: React.FC = () => {
   const {
@@ -57,6 +58,25 @@ export const PatientView: React.FC = () => {
   const [showHealthCard, setShowHealthCard] = useState(false);
   const [focusedReportTestId, setFocusedReportTestId] = useState<string | null>(null);
   const [prefillUploadTest, setPrefillUploadTest] = useState<{ testId: string; testName: string } | null>(null);
+
+  useGlobalShortcuts((e) => {
+    if (e.key === 'Escape') {
+      if (showRadarModal) { e.preventDefault(); setShowRadarModal(false); }
+      else if (isReceiptOpen) { e.preventDefault(); setIsReceiptOpen(false); }
+      else if (showHealthCard) { e.preventDefault(); setShowHealthCard(false); }
+      else if (focusedReportTestId) { e.preventDefault(); setFocusedReportTestId(null); }
+      return;
+    }
+    if (e.altKey && !isEditableEventTarget(e.target)) {
+      const k = e.key.toLowerCase();
+      if (k === 'b') { e.preventDefault(); toggleSidebar(); }
+      else if (k === '1') { e.preventDefault(); setActiveTab('journey'); }
+      else if (k === '2') { e.preventDefault(); setActiveTab('prescriptions'); }
+      else if (k === '3') { e.preventDefault(); setActiveTab('reports'); }
+      else if (k === '4') { e.preventDefault(); setActiveTab('map'); }
+      else if (k === '5') { e.preventDefault(); setActiveTab('history'); }
+    }
+  }, Boolean(selectedPatient));
 
   if (!selectedPatient) {
     return (

@@ -17,6 +17,7 @@ import {
   TestLiveEstimate
 } from '../../engine/labTurnaroundEngine';
 import { buildHierarchicalReportPatients } from '../../engine/doctorReportsHelper';
+import { useGlobalShortcuts, isEditableEventTarget, focusFirstVisibleSearchInput } from '../../utils/keyboardShortcuts';
 import { AnimatedBackground } from '../ui/animated-background';
 import { Badge } from '../ui/badge';
 import { BlurFade } from '../ui/blur-fade';
@@ -165,6 +166,22 @@ export const DoctorPortal: React.FC = () => {
   const mainViewMode = doctorView;
   const setMainViewMode = setDoctorView;
   const sidebarExpanded = doctorSidebarExpanded;
+
+  useGlobalShortcuts((e) => {
+    if (e.key === '/' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      focusFirstVisibleSearchInput();
+      return;
+    }
+    if (e.altKey && !isEditableEventTarget(e.target)) {
+      const k = e.key.toLowerCase();
+      if (k === 'b') { e.preventDefault(); toggleDoctorSidebar(); }
+      else if (k === '1') { e.preventDefault(); setMainViewMode('dashboard'); }
+      else if (k === '2') { e.preventDefault(); setMainViewMode('walkin'); }
+      else if (k === '3') { e.preventDefault(); setMainViewMode('queue'); }
+      else if (k === '4') { e.preventDefault(); setMainViewMode('reports'); }
+    }
+  });
   const [reportSelectedPatientId, setReportSelectedPatientId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     try {

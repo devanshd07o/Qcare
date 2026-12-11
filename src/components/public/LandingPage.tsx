@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MapPin, Menu, X } from 'lucide-react';
+import { useGlobalShortcuts, isEditableEventTarget } from '../../utils/keyboardShortcuts';
 import {
   REGISTERED_HOSPITALS,
   extractHospitalCities,
@@ -100,6 +101,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin, onNav
   const [hospitalSearch, setHospitalSearch] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [pickedHospital, setPickedHospital] = useState<Hospital | null>(null);
+  const quickPassInputRef = useRef<HTMLInputElement>(null);
+
+  useGlobalShortcuts((e) => {
+    if (e.key === 'Escape' && mobileMenuOpen) {
+      e.preventDefault();
+      setMobileMenuOpen(false);
+    } else if (e.key === '/' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      quickPassInputRef.current?.focus();
+    }
+  });
 
   const areaFilters = useMemo(() => extractHospitalCities().slice(0, 6), []);
   const directoryResult = useMemo(
@@ -383,6 +395,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin, onNav
 
                       <div className="qc-underline-wrap relative flex items-center px-3.5 flex-1 min-w-0 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)]">
                         <input
+                          ref={quickPassInputRef}
                           type="text"
                           value={quickPassInput}
                           onChange={(e) => {

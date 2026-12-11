@@ -3,6 +3,7 @@ import { useHospitalStore, belongsToHospital } from '../../store/useHospitalStor
 import { PortalSidebar } from '../common/PortalSidebar';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
+import { useGlobalShortcuts, isEditableEventTarget, focusFirstVisibleSearchInput } from '../../utils/keyboardShortcuts';
 import {
   Bell,
   Pause,
@@ -103,6 +104,19 @@ export const LabPortal: React.FC = () => {
 
   /* ── report modal state ── */
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+
+  useGlobalShortcuts((e) => {
+    if (e.key === 'Escape' && isReportModalOpen) {
+      e.preventDefault();
+      setIsReportModalOpen(false);
+    } else if (e.key === '/' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      focusFirstVisibleSearchInput();
+    } else if (e.altKey && e.key.toLowerCase() === 'b' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      toggleSidebar();
+    }
+  });
   const [metricValues, setMetricValues] = useState<Record<string, string>>({});
   const [techRemarks, setTechRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

@@ -21,6 +21,7 @@ import {
   hydrateHospitalWorkspaceAction
 } from '../../store/useHospitalStore';
 import { Patient, Prescription } from '../../types';
+import { useGlobalShortcuts, isEditableEventTarget } from '../../utils/keyboardShortcuts';
 
 interface PharmacyPortalProps {
   pharmacistName: string;
@@ -128,6 +129,20 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
   const [dispensing, setDispensing] = useState(false);
   const [dispensedSuccess, setDispensedSuccess] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useGlobalShortcuts((e) => {
+    if (e.key === '/' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      if (mode !== 'scan') setMode('scan');
+      setTimeout(() => inputRef.current?.focus(), 40);
+    } else if (e.altKey && e.key.toLowerCase() === 'b' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      toggleSidebar();
+    } else if (e.key === 'Escape' && mode === 'result' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      reset();
+    }
+  });
 
   // Scoped prescriptions & patients for the current hospital
   const hospitalScopedPatients = useMemo(

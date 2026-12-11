@@ -3,12 +3,12 @@ import {
   Sparkles, 
   X, 
   Send, 
-  ChevronRight,
-  Cpu
+  ChevronRight
 } from 'lucide-react';
 import { Patient, QueueRoutingPlan, RouteStep, QueueToken, ClinicalReport, Counter, Department } from '../../types';
 import { calculateDepartmentCurrentWait } from '../../engine/queueRouter';
 import { askQBieAI, QBiePatientContext } from '../../engine/groqService';
+import { useGlobalShortcuts } from '../../utils/keyboardShortcuts';
 
 interface QBieCompanionProps {
   patient: Patient;
@@ -53,6 +53,24 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
     return false;
   });
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const mobileInputRef = useRef<HTMLInputElement | null>(null);
+  const desktopInputRef = useRef<HTMLInputElement | null>(null);
+
+  useGlobalShortcuts((e) => {
+    if ((e.altKey && e.key.toLowerCase() === 'q') || ((e.ctrlKey || e.metaKey) && e.key === '/')) {
+      e.preventDefault();
+      setIsOpen(prev => {
+        const next = !prev;
+        if (next) {
+          setTimeout(() => (isMobile ? mobileInputRef.current : desktopInputRef.current)?.focus(), 80);
+        }
+        return next;
+      });
+    } else if (e.key === 'Escape' && isOpen) {
+      e.preventDefault();
+      setIsOpen(false);
+    }
+  });
 
   // Position coordinates of draggable avatar (desktop) — cleanly elevated above footer/host controls
   const [position, setPosition] = useState<{ x: number; y: number }>(() => {
@@ -449,7 +467,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
           {/* Pill Badge Tag */}
           <div className="absolute -bottom-2 bg-slate-950 text-white px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold tracking-tight border border-teal-400 shadow-md flex items-center gap-1 pointer-events-none whitespace-nowrap">
             <Sparkles className="w-2.5 h-2.5 text-amber-400" />
-            <span>Q-Bie AI</span>
+            <span>Q-Bie</span>
           </div>
         </div>
       </div>
@@ -490,15 +508,14 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="font-extrabold text-sm tracking-tight">Q-Bie AI Companion</h3>
+                    <h3 className="font-extrabold text-sm tracking-tight">Q-Bie</h3>
                     <span className="text-[10px] font-bold bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-full flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-700" />
                       <span>Queue Sync</span>
                     </span>
                   </div>
-                  <p className="text-[11px] text-teal-100 flex items-center gap-1 font-medium mt-0.5">
-                    <Cpu className="w-3 h-3 shrink-0" />
-                    <span>Real-Time Diagnostic Queue Intelligence</span>
+                  <p className="text-[11px] text-teal-100 font-medium mt-0.5">
+                    {language === 'hi' ? 'लाइव कतार और टेस्ट गाइड' : 'Live Queue & Test Guide'}
                   </p>
                 </div>
               </div>
@@ -609,6 +626,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
               className="p-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]"
             >
               <input
+                ref={mobileInputRef}
                 type="text"
                 value={inputValue}
                 onChange={e => setInputValue(e.target.value)}
@@ -646,25 +664,31 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-xs tracking-tight">Q-Bie AI Assistant</h3>
+                  <h3 className="font-bold text-xs tracking-tight">Q-Bie</h3>
                   <span className="text-[9px] font-bold bg-emerald-400 text-slate-950 px-1.5 rounded-full flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-700" />
                     <span>Queue Sync</span>
                   </span>
                 </div>
-                <p className="text-[10px] text-teal-100 flex items-center gap-1">
-                  <Cpu className="w-2.5 h-2.5" />
-                  <span>Real Hospital Context</span>
+                <p className="text-[10px] text-teal-100">
+                  {language === 'hi' ? 'लाइव कतार और टेस्ट गाइड' : 'Live Queue Guide'}
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={() => setIsOpen(false)}
-              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <kbd className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-mono text-teal-100 border border-white/20">
+                Alt+Q
+              </kbd>
+              <button
+                onClick={() => setIsOpen(false)}
+                aria-label="Close Q-Bie chat (Esc)"
+                title="Close (Esc)"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Chat Messages */}
@@ -756,6 +780,7 @@ export const QBieCompanion: React.FC<QBieCompanionProps> = ({
           {/* Input Form */}
           <form onSubmit={handleSendMessage} className="p-2.5 bg-slate-50 border-t border-slate-200 flex items-center gap-1.5 shrink-0">
             <input
+              ref={desktopInputRef}
               type="text"
               value={inputValue}
               onChange={e => setInputValue(e.target.value)}

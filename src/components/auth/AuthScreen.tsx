@@ -25,6 +25,7 @@ import { workspaceApi } from '../../api/client';
 import { askQBiePublicAI, getPublicClinicalFallback } from '../../engine/groqService';
 import { REGISTERED_HOSPITALS, findHospitalByQuery } from '../../data/mockHospitalData';
 import { Hospital } from '../../types';
+import { useGlobalShortcuts, isEditableEventTarget, focusFirstVisibleSearchInput } from '../../utils/keyboardShortcuts';
 import {
   ArrowLeft,
   Globe,
@@ -483,6 +484,39 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [qbieInputValue, setQbieInputValue] = useState('');
   const [qbieIsTyping, setQbieIsTyping] = useState(false);
   const qbieMessagesEndRef = useRef<HTMLDivElement>(null);
+  const qbieInputRef = useRef<HTMLInputElement>(null);
+
+  useGlobalShortcuts((e) => {
+    if ((e.altKey && e.key.toLowerCase() === 'q') || ((e.ctrlKey || e.metaKey) && e.key === '/')) {
+      e.preventDefault();
+      setShowQbieChat(prev => {
+        const next = !prev;
+        if (next) setTimeout(() => qbieInputRef.current?.focus(), 80);
+        return next;
+      });
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (showQbieChat) {
+        e.preventDefault();
+        setShowQbieChat(false);
+      } else if (showHelpModal) {
+        e.preventDefault();
+        setShowHelpModal(false);
+      } else if (showHowItWorks) {
+        e.preventDefault();
+        setShowHowItWorks(false);
+      } else if (showContactModal) {
+        e.preventDefault();
+        setShowContactModal(false);
+      }
+      return;
+    }
+    if (e.key === '/' && !isEditableEventTarget(e.target)) {
+      e.preventDefault();
+      focusFirstVisibleSearchInput();
+    }
+  });
 
   // Moveable / Draggable Qbie Mascot State
   // When null, CSS fixed positioning (bottom-3 right-3 sm:bottom-6 sm:right-6) keeps it locked to the bottom right on any device
@@ -2126,25 +2160,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <h3 className="font-bold text-sm leading-tight font-sans">Qbie</h3>
+                    <h3 className="font-bold text-sm leading-tight font-sans">Q-Bie</h3>
                     <span className="text-[10px] bg-emerald-400 text-slate-950 font-bold px-1.5 py-0.2 rounded-full">
                       Guide
                     </span>
                   </div>
                   <p className="text-[10px] text-teal-200 mt-0.5">
-                    {lang === 'hi' ? 'अस्पताल एवं कतार मार्गदर्शक' : 'Hospital & Queue Assistant'}
+                    {lang === 'hi' ? 'अस्पताल एवं कतार मार्गदर्शक' : 'Hospital & Queue Guide'}
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowQbieChat(false)}
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
-                aria-label="Close Qbie Chat"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <kbd className="hidden sm:inline-flex px-1.5 py-0.5 rounded bg-white/15 text-[9px] font-mono text-teal-100 border border-white/20">
+                  Alt+Q
+                </kbd>
+                <button
+                  type="button"
+                  onClick={() => setShowQbieChat(false)}
+                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition-colors"
+                  aria-label="Close Q-Bie Chat (Esc)"
+                  title="Close (Esc)"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Quick Suggestion Chips */}
@@ -2223,7 +2263,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce" />
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:150ms]" />
                   <span className="w-1.5 h-1.5 rounded-full bg-teal-600 animate-bounce [animation-delay:300ms]" />
-                  <span className="text-[11px] ml-1 text-slate-500 italic">Qbie is typing...</span>
+                  <span className="text-[11px] ml-1 text-slate-500 italic">Q-Bie is typing...</span>
                 </div>
               )}
               <div ref={qbieMessagesEndRef} />
@@ -2238,6 +2278,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               className="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2"
             >
               <input
+                ref={qbieInputRef}
                 type="text"
                 value={qbieInputValue}
                 onChange={e => setQbieInputValue(e.target.value)}
