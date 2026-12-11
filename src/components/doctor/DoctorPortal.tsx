@@ -1931,7 +1931,7 @@ export const DoctorPortal: React.FC = () => {
               ))}
             </div>
 
-            <div className="max-h-[600px] overflow-y-auto overscroll-contain">
+            <div className="max-h-[600px] overflow-y-auto overscroll-auto">
               {filteredHistoricalRecords.length === 0 ? (
                 <div className="p-8 text-center text-[#64748B]">
                   <p className="text-[13px]">No matching records found.</p>

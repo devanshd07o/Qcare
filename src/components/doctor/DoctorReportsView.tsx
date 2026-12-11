@@ -278,7 +278,7 @@ SIGNATORY: ${r.doctorSignature || entry.prescribedDoctorName}
             </div>
           </div>
 
-          <div className="max-h-[420px] lg:max-h-[580px] overflow-y-auto overscroll-contain divide-y divide-[#E2E8F0]">
+          <div className="max-h-[420px] lg:max-h-[580px] overflow-y-auto overscroll-auto divide-y divide-[#E2E8F0]">
             {filteredEntries.length === 0 ? (
               <div className="px-5 py-10 text-center space-y-3">
                 <p className="text-[13px] font-medium text-[#64748B]">

@@ -10,6 +10,7 @@ import {
   Users,
   Clock,
   Sparkles,
+  Pill,
 } from 'lucide-react';
 import {
   Patient,
@@ -19,6 +20,7 @@ import {
   Counter,
   Department,
   DiagnosticTest,
+  Prescription,
 } from '../../types';
 import {
   calculateDepartmentCurrentWait,
@@ -47,9 +49,11 @@ interface ClinicalBoardingPassProps {
   departments?: Department[];
   counters?: Counter[];
   queueTokens?: QueueToken[];
+  prescriptions?: Prescription[];
   selectedManualTestId?: string | null;
   onSelectManualTest?: (testId: string | null) => void;
   onViewReports?: (testId?: string) => void;
+  onViewPrescriptions?: () => void;
   onOpenUploadReport?: (testId?: string, testName?: string) => void;
   onOpenRadar?: () => void;
   onPrintSlip?: () => void;
@@ -114,9 +118,11 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
   departments,
   counters,
   queueTokens,
+  prescriptions = [],
   selectedManualTestId,
   onSelectManualTest,
   onViewReports,
+  onViewPrescriptions,
   onOpenUploadReport,
   onOpenRadar,
 }) => {
@@ -529,24 +535,57 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
         </div>
       </section>
 
-      {/* 2. ALL LABS LIVE QUEUE & CHECKLIST (Patient compares waiting count at EVERY prescribed lab) */}
-      {(routingPlan.smartRouteSteps.length > 0 || !isDischarged) && (
+      {/* 2. PRESCRIBED MEDICINES / PHARMACY CARD (Immediate Visibility on Mobile QR Scan) */}
+      {prescriptions.length > 0 && (
         <section
-          aria-label="Live queue status across all prescribed labs"
+          aria-label="Prescribed medicines for pharmacy collection"
+          className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] border-l-4 border-l-[var(--status-success)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-[8px] bg-[var(--status-success-bg)] text-[var(--status-success)] flex items-center justify-center shrink-0 mt-0.5">
+              <Pill className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-[var(--text-primary)] leading-tight">
+                  {hi ? 'दवाइयाँ एवं मेडिकल काउंटर' : 'Prescribed Medicines & Pharmacy'}
+                </h3>
+                <Badge variant="success" className="tabular-nums">
+                  {prescriptions.reduce((sum, rx) => sum + rx.medications.length, 0)} {hi ? 'दवाएँ' : 'medicines'}
+                </Badge>
+              </div>
+              <p className="text-xs text-[var(--text-secondary)] mt-1 truncate">
+                {prescriptions[0]?.medications.map(m => `${m.drugName} (${m.dose})`).slice(0, 3).join(' · ')}
+              </p>
+            </div>
+          </div>
+
+          {onViewPrescriptions && (
+            <button
+              type="button"
+              onClick={onViewPrescriptions}
+              className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-[8px] bg-[var(--sidebar-bg)] hover:bg-[#193b5c] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer transition-colors duration-150"
+            >
+              <Pill className="w-3.5 h-3.5" />
+              <span>{hi ? 'दवाइयाँ देखें' : 'Open Medicines'}</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* 3. REMAINING TESTS, DOCTOR REVIEW & COMPLETED REPORTS (Zero Duplicate Step-1 Repeat) */}
+      {(extraPendingSteps.length > 0 || completedSteps.length > 0 || !isDischarged) && (
+        <section
+          aria-label="Other diagnostic rooms and completed test reports"
           className="bg-[var(--bg-surface)] rounded-[10px] border border-[var(--border-default)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden"
         >
-          <div className="px-4 sm:px-5 py-3.5 bg-[var(--bg-surface-subtle)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+          <div className="px-4 sm:px-5 py-3 bg-[var(--bg-surface-subtle)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-primary)] leading-[1.3]">
-                {hi ? 'सभी लैब की लाइव कतार और आपके कदम' : 'All Labs Live Queue & Your Steps'}
+                {extraPendingSteps.length > 0
+                  ? (hi ? 'अन्य जाँच कक्ष व रिपोर्ट्स' : 'Other Test Rooms & Reports')
+                  : (hi ? 'डॉक्टर परामर्श व रिपोर्ट्स' : 'Doctor Review & Completed Reports')}
               </h3>
-              {remainingSteps.length > 1 && (
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-[1.4]">
-                  {hi
-                    ? 'कम भीड़ वाली लैब सबसे ऊपर रखी गई है — आप चाहें तो दूसरी लैब चुन सकते हैं।'
-                    : 'Ordered by shortest live queue & prep rules — switch any pending room below.'}
-                </p>
-              )}
             </div>
             {routingPlan.smartRouteSteps.length > 0 && (
               <span className="text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
@@ -556,43 +595,8 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
           </div>
 
           <div className="divide-y divide-[var(--border-subtle)]">
-            {/* Step 1: Active Destination */}
-            {effectiveStep && !allCompleted && !isDischarged && (
-              <div className="p-4 sm:px-5 bg-[var(--accent-subtle)]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <span className="w-6 h-6 rounded-full bg-[var(--accent-primary)] text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                    1
-                  </span>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-sm text-[var(--text-primary)] leading-[1.35]">
-                        {formatTestTitle(effectiveStep.testName, effectiveStep.testId)}
-                      </span>
-                      <Badge variant={heroQueueMeta.badgeVariant} className="tabular-nums">
-                        {calculatedPatientsAhead === 0
-                          ? hi
-                            ? '0 कतार में'
-                            : '0 waiting'
-                          : hi
-                            ? `${calculatedPatientsAhead} कतार में`
-                            : `${calculatedPatientsAhead} waiting`}
-                      </Badge>
-                    </div>
-                    <div className="text-xs text-[var(--text-secondary)] tabular-nums leading-[1.4]">
-                      {effectiveStep.location.room} · {effectiveStep.location.floor} · Token #{activeTokenNumber} ·{' '}
-                      <span className="font-medium text-[var(--text-primary)]">{effectiveWaitRange}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <span className="self-start sm:self-center px-2.5 py-1 rounded-[6px] text-[11px] font-semibold bg-[var(--accent-primary)] text-white shrink-0">
-                  {isManualOverride ? (hi ? 'चुना गया' : 'Selected') : hi ? 'अभी जाएं' : 'Go now'}
-                </span>
-              </div>
-            )}
-
-            {/* Extra Pending Labs — Every Room Shows Exact Waiting Patient Count & Wait Estimate */}
-            {extraPendingSteps.map((step, idx) => {
+            {/* Other Pending Labs — Direct Room Switcher With Live Crowd Count */}
+            {extraPendingSteps.map((step) => {
               const tok = queueTokens?.find(
                 t => t.patientId === patient.id && t.testId === step.testId && t.status !== 'cancelled'
               );
@@ -618,32 +622,27 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
                   key={step.testId}
                   className="p-4 sm:px-5 bg-[var(--bg-surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <span className="w-6 h-6 rounded-full bg-[var(--bg-surface-subtle)] border border-[var(--border-input)] text-[var(--text-secondary)] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
-                      {idx + 2}
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm text-[var(--text-primary)] leading-[1.35]">
-                          {formatTestTitle(step.testName, step.testId)}
-                        </span>
-                        <Badge variant={stepQueueMeta.badgeVariant} className="tabular-nums">
-                          {stepWaitStats.waitingCount === 0
-                            ? hi
-                              ? '0 कतार में'
-                              : '0 waiting'
-                            : hi
-                              ? `${stepWaitStats.waitingCount} कतार में`
-                              : `${stepWaitStats.waitingCount} waiting`}
-                        </Badge>
-                      </div>
-                      <div className="text-xs text-[var(--text-secondary)] tabular-nums leading-[1.4]">
-                        {step.location.room} · {step.location.floor}
-                        {tok?.tokenNumber ? ` · Token #${tok.tokenNumber}` : ''} · {stepWaitText}
-                      </div>
-                      <div className="max-w-[240px]">
-                        <ProgressBar value={stepQueueMeta.loadValue} variant={stepQueueMeta.progressVariant} />
-                      </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm text-[var(--text-primary)] leading-[1.35]">
+                        {formatTestTitle(step.testName, step.testId)}
+                      </span>
+                      <Badge variant={stepQueueMeta.badgeVariant} className="tabular-nums">
+                        {stepWaitStats.waitingCount === 0
+                          ? hi
+                            ? '0 कतार में'
+                            : '0 waiting'
+                          : hi
+                            ? `${stepWaitStats.waitingCount} कतार में`
+                            : `${stepWaitStats.waitingCount} waiting`}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] tabular-nums leading-[1.4]">
+                      {step.location.room} · {step.location.floor}
+                      {tok?.tokenNumber ? ` · Token #${tok.tokenNumber}` : ''} · {stepWaitText}
+                    </div>
+                    <div className="max-w-[240px]">
+                      <ProgressBar value={stepQueueMeta.loadValue} variant={stepQueueMeta.progressVariant} />
                     </div>
                   </div>
 
@@ -658,7 +657,7 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
               );
             })}
 
-            {/* Final Step: Doctor Review */}
+            {/* Doctor Follow-Up Consultation */}
             {!isDischarged && (
               <div className="p-4 sm:px-5 bg-[var(--bg-surface)] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -681,12 +680,12 @@ export const ClinicalBoardingPass: React.FC<ClinicalBoardingPassProps> = ({
                   </div>
                 </div>
                 <Badge variant={allCompleted ? 'success' : 'neutral'}>
-                  {allCompleted ? (hi ? 'तैयार' : 'Ready') : hi ? 'अंतिम' : 'Last'}
+                  {allCompleted ? (hi ? 'तैयार' : 'Ready') : hi ? 'अंतिम' : 'Follow-up'}
                 </Badge>
               </div>
             )}
 
-            {/* Completed Steps Quietly at Bottom */}
+            {/* Completed Reports */}
             {completedSteps.map(step => {
               const hasReport = patientReports.some(r => r.testId === step.testId);
               return (

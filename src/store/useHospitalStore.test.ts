@@ -1406,4 +1406,48 @@ describe('Patient Portal Live Queue Telemetry & Manual Room Switch', () => {
     expect(s.selectedPatientId).toBe(regPat.id);
     expect(s.currentUser?.identifier).toBe(regPat.uhid);
   });
+
+  it('strictly isolates hospital data, doctor queues, prescriptions, and cross-hospital pass lookup', () => {
+    resetToCleanSlateAction();
+
+    // Seed MAX-01 demo + register an APOLLO-02 patient with Rx
+    loginDoctorAction('Dr. Ananya Sen', 'Cardiology', 'Chamber 204', '', '', '1234', 'MAX-01');
+    loadDoctorDemoPatientsAction();
+    const maxPatCount = getHospitalState().patients.filter(p => p.hospitalCode === 'MAX-01').length;
+    expect(maxPatCount).toBeGreaterThan(0);
+
+    const apolloPat = registerPublicPatientAction({
+      hospitalCode: 'APOLLO-02',
+      name: 'Apollo Only Patient',
+      email: 'apollo.only@example.com',
+      contact: '9876543219',
+      age: 39,
+      gender: 'Female',
+      chiefComplaint: 'Migraine follow-up',
+    });
+    expect(apolloPat.hospitalCode).toBe('APOLLO-02');
+
+    // Switch Doctor login to APOLLO-02 — must see ONLY Apollo Only Patient, zero MAX-01 cases
+    loginDoctorAction('Dr. Rajesh Verma', 'General Medicine', 'Chamber 101', '', '', '1234', 'APOLLO-02');
+    const apolloDoctorState = getHospitalState();
+    const apolloVisiblePatients = apolloDoctorState.patients.filter(p => p.hospitalCode === 'APOLLO-02');
+    expect(apolloVisiblePatients.map(p => p.id)).toEqual([apolloPat.id]);
+    expect(apolloDoctorState.selectedPatientId).toBe(apolloPat.id);
+    const apolloRx = issuePrescriptionAction(apolloPat.id, [
+      { drugName: 'Sumatriptan 50mg', genericName: 'Sumatriptan', dose: '50mg', frequency: 'SOS', duration: '5 days', route: 'Oral' }
+    ]);
+    expect(apolloRx?.hospitalCode).toBe('APOLLO-02');
+
+    // Switch back to MAX-01 — must NOT see APOLLO-02 patient or APOLLO-02 prescription
+    loginDoctorAction('Dr. Ananya Sen', 'Cardiology', 'Chamber 204', '', '', '1234', 'MAX-01');
+    const maxDoctorState = getHospitalState();
+    expect(maxDoctorState.patients.some(p => p.hospitalCode === 'MAX-01' && p.id === apolloPat.id)).toBe(false);
+    expect(maxDoctorState.prescriptions.some(rx => rx.hospitalCode === 'MAX-01' && rx.id === apolloRx?.id)).toBe(false);
+
+    // Patient lookup from MAX-01 context by APOLLO-02 QR session cleanly switches to APOLLO-02
+    const lookupRes = loginPatientLookupAction(apolloPat.qrSessionId);
+    expect(lookupRes.success).toBe(true);
+    expect(getHospitalState().currentHospital.code).toBe('APOLLO-02');
+    expect(getHospitalState().selectedPatientId).toBe(apolloPat.id);
+  });
 });

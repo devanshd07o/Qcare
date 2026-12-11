@@ -268,7 +268,7 @@ export const PrintableSlip: React.FC<PrintableSlipProps> = ({
                   </div>
                 )}
                 <p className="text-[10px] text-slate-400 text-center">Scan to open live pass</p>
-                <p className="text-[9.5px] font-semibold text-teal-500 tabular-nums">{patient.uhid}</p>
+                <p className="text-[10px] font-semibold text-teal-600 tabular-nums">{patient.qrSessionId} · {patient.uhid}</p>
               </div>
 
               {/* Actions — 2 only */}

@@ -6,11 +6,13 @@ import {
   registerPublicPatientAction,
 } from '../../store/useHospitalStore';
 import { ContactHospitalModal } from '../public/ContactHospitalModal';
+import { PublicInfoRoute } from '../public/PublicInfoPages';
 import {
   QCareBlurFade,
   QCareCapsuleSlideButton,
   QCareDotPattern,
   QCareMagicCard,
+  QCareProgressiveImage,
   QCareShineBorder,
   QCareShinyText,
   QCareSlidingTabs,
@@ -264,6 +266,7 @@ export interface AuthScreenProps {
   initialPatientMode?: 'lookup' | 'register';
   initialHospitalCode?: string;
   onBackToHome?: () => void;
+  onNavigateInfo?: (page: PublicInfoRoute) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -272,6 +275,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   initialPatientMode = 'lookup',
   initialHospitalCode,
   onBackToHome,
+  onNavigateInfo,
 }) => {
   const {
     departments,
@@ -288,31 +292,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [activeTab, setActiveTab] = useState<'staff' | 'lab' | 'pharmacy' | 'patient'>(initialTab);
   const [patientSubMode, setPatientSubMode] = useState<'lookup' | 'register'>(initialPatientMode);
 
-  // Doctor & OPD Staff Form State (Entered cleanly by signing-in clinician)
-  const [doctorNameInput, setDoctorNameInput] = useState('');
-  const [doctorDeptInput, setDoctorDeptInput] = useState('');
-  const [doctorRoomInput, setDoctorRoomInput] = useState('');
-  const [staffMobile, setStaffMobile] = useState('');
+  // Minimal Doctor & OPD Sign In State (Hospital + ID or Mobile + 4-digit PIN)
+  const [staffIdentifier, setStaffIdentifier] = useState('');
   const [staffPin, setStaffPin] = useState(['', '', '', '']);
   const [staffShowPin, setStaffShowPin] = useState(false);
   const [staffRemember, setStaffRemember] = useState(false);
 
-  // Lab Form State
-  const [labStaffId, setLabStaffId] = useState('');
+  // Lab Form State (Hospital + Diagnostic Room + 4-digit PIN)
   const [labBayId, setLabBayId] = useState('');
   const [labPin, setLabPin] = useState(['', '', '', '']);
   const [labShowPin, setLabShowPin] = useState(false);
 
-  // Pharmacy Form State
+  // Pharmacy Form State (Hospital + Counter/Staff ID + 4-digit PIN)
   const [pharmName, setPharmName] = useState('');
-  const [pharmacyStationName, setPharmacyStationName] = useState('');
   const [pharmPin, setPharmPin] = useState(['', '', '', '']);
   const [pharmShowPin, setPharmShowPin] = useState(false);
 
-  // Patient Form State
-  const [patientToken, setPatientToken] = useState('');
-  const [patientMobile, setPatientMobile] = useState('');
-  const [patientMatches, setPatientMatches] = useState<Array<{ id: string; name: string; uhid: string; opdTokenNumber: string }>>([]);
+  // Patient Unified Lookup State (Single smart field: Pass Token / UHID or Registered Mobile)
+  const [patientLookupQuery, setPatientLookupQuery] = useState('');
+  const [patientMatches, setPatientMatches] = useState<Array<{ id: string; name: string; uhid: string; opdTokenNumber: string; hospitalCode?: string; qrSessionId?: string }>>([]);
 
   // New Patient Self-Registration State
   const [regName, setRegName] = useState('');
@@ -395,10 +393,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (savedStaffRaw) {
         const saved = JSON.parse(savedStaffRaw) as {
           hospitalCode?: string;
-          doctorName?: string;
-          department?: string;
-          room?: string;
+          identifier?: string;
           mobile?: string;
+          doctorName?: string;
         };
         if (!codeParam && !initialHospitalCode && saved.hospitalCode) {
           const savedHosp = findHospitalByQuery(saved.hospitalCode);
@@ -407,10 +404,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             setHospitalCodeInput(savedHosp.code);
           }
         }
-        if (saved.doctorName) setDoctorNameInput(saved.doctorName);
-        if (saved.department) setDoctorDeptInput(saved.department);
-        if (saved.room) setDoctorRoomInput(saved.room);
-        if (saved.mobile) setStaffMobile(saved.mobile);
+        const rememberedId = saved.identifier || saved.mobile || saved.doctorName;
+        if (rememberedId) setStaffIdentifier(rememberedId);
         setStaffRemember(true);
       }
     } catch {
@@ -419,19 +414,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   }, [initialHospitalCode]);
 
   const clearEnteredFormFields = () => {
-    setDoctorNameInput('');
-    setDoctorDeptInput('');
-    setDoctorRoomInput('');
-    setStaffMobile('');
+    setStaffIdentifier('');
     setStaffPin(['', '', '', '']);
-    setLabStaffId('');
     setLabBayId('');
     setLabPin(['', '', '', '']);
     setPharmName('');
-    setPharmacyStationName('');
     setPharmPin(['', '', '', '']);
-    setPatientToken('');
-    setPatientMobile('');
+    setPatientLookupQuery('');
     setPatientMatches([]);
     setRegName('');
     setRegEmail('');
@@ -480,6 +469,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showQbieChat, setShowQbieChat] = useState(false);
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const [qbieFrameIndex, setQbieFrameIndex] = useState(1);
+  const [qbieImgFailed, setQbieImgFailed] = useState(false);
+  const loadedQbieFramesRef = useRef<Set<number>>(new Set());
   const [qbieChatMessages, setQbieChatMessages] = useState<Array<{ sender: 'qbie' | 'user'; text: string; time: string }>>([
     {
       sender: 'qbie',
@@ -649,12 +640,36 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // Preload all robot frames on mount to eliminate broken images or network hiccups
+  // Load primary QBie icon first; defer extra mascot frames cleanly after initial paint so landing stays snappy
   useEffect(() => {
-    for (let i = 1; i <= 6; i++) {
-      const img = new Image();
-      img.src = `/robot_frames/robot_${i}.png`;
-    }
+    let active = true;
+    const primary = new Image();
+    primary.onload = () => {
+      if (!active) return;
+      loadedQbieFramesRef.current.add(1);
+      setQbieImgFailed(false);
+    };
+    primary.onerror = () => {
+      if (!active) return;
+      setQbieImgFailed(true);
+    };
+    primary.src = '/robot_frames/robot_1.png';
+
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      for (let i = 2; i <= 6; i++) {
+        const img = new Image();
+        img.onload = () => {
+          if (active) loadedQbieFramesRef.current.add(i);
+        };
+        img.src = `/robot_frames/robot_${i}.png`;
+      }
+    }, 1500);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Outside click for language dropdown
@@ -668,10 +683,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Frame cycling for Qbie mascot animation (cycles 1..6 smoothly)
+  // Gentle animation loop restricted to confirmed preloaded frames
   useEffect(() => {
     const interval = setInterval(() => {
-      setQbieFrameIndex(prev => (prev >= 6 ? 1 : prev + 1));
+      const ready = Array.from(loadedQbieFramesRef.current).sort((a, b) => a - b);
+      if (ready.length <= 1) {
+        setQbieFrameIndex(1);
+        return;
+      }
+      setQbieFrameIndex(prev => {
+        const idx = ready.indexOf(prev);
+        return idx === -1 ? ready[0] : ready[(idx + 1) % ready.length];
+      });
     }, 1200);
     return () => clearInterval(interval);
   }, []);
@@ -727,7 +750,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setShowLangMenu(false);
   };
 
-  // Demo auto-fill
+  // Demo auto-fill (minimal realistic sample values — fills ONLY one identifier per Track click)
   const handleDemoFill = () => {
     setError('');
     const demoHosp = selectedHospital || REGISTERED_HOSPITALS[0]; // MAX-01
@@ -736,37 +759,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setHospitalCodeInput(demoHosp.code);
     }
     if (activeTab === 'staff') {
-      setDoctorNameInput(prev => prev.trim() || 'Dr. Aditi Rao');
-      setDoctorDeptInput(prev => prev.trim() || demoHosp.departmentsList?.[0] || 'Internal Medicine');
-      setDoctorRoomInput(prev => prev.trim() || 'Chamber 204');
-      setStaffMobile('9810011001');
+      setStaffIdentifier(prev => (prev.trim() === '9821473620' ? 'DR-204' : '9821473620'));
       setStaffPin(['1', '2', '3', '4']);
     } else if (activeTab === 'lab') {
-      setLabStaffId('TECH-01');
       setLabBayId(departments[0]?.id || 'dept-pathology');
       setLabPin(['1', '2', '3', '4']);
     } else if (activeTab === 'pharmacy') {
-      const hospShort = demoHosp.shortName;
-      setPharmName('Meera Kapoor');
-      setPharmacyStationName(`${hospShort} Pharmacy`);
+      setPharmName('PHARM-01');
       setPharmPin(['1', '2', '3', '4']);
     } else if (activeTab === 'patient') {
       if (patientSubMode === 'register') {
         setRegName('Karan Verma');
         setRegEmail('karan.verma@example.com');
-        setRegPhone('9811445566');
+        setRegPhone('9847192503');
         setRegAge('34');
         setRegGender('Male');
         setRegComplaint('General OPD consultation & fever evaluation');
       } else {
-        setPatientToken('QC-9411');
-        setPatientMobile('9876543210');
+        setPatientLookupQuery(prev => (prev.trim().toUpperCase() === 'QC-9411' ? '9821473620' : 'QC-9411'));
         setPatientMatches([]);
       }
     }
   };
 
-  // Staff Submit
+  // Staff Submit (Minimal Hospital + Doctor ID or Mobile + PIN)
   const handleStaffSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -780,14 +796,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    const cleanDocName = doctorNameInput.trim();
-    if (!cleanDocName) {
-      setError(lang === 'hi' ? 'कृपया डॉक्टर का नाम दर्ज करें।' : 'Please enter your name.');
-      return;
-    }
-    const cleaned = staffMobile.trim();
-    if (!cleaned) {
-      setError(lang === 'hi' ? 'कृपया पंजीकृत मोबाइल नंबर दर्ज करें।' : 'Please enter registered mobile number.');
+    const rawIdentifier = staffIdentifier.trim();
+    if (!rawIdentifier) {
+      setError(
+        lang === 'hi'
+          ? 'कृपया डॉक्टर आईडी या पंजीकृत मोबाइल नंबर दर्ज करें।'
+          : 'Please enter your Doctor ID or registered mobile number.'
+      );
       return;
     }
     const joinedPin = staffPin.join('');
@@ -796,7 +811,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    const resolvedDoctorRoom = doctorRoomInput.trim() || 'OPD Room 101';
+    const digitsOnly = rawIdentifier.replace(/\D/g, '');
+    const looksLikeMobile = digitsOnly.length >= 10 && digitsOnly.length <= 12 && !/[a-zA-Z]/.test(rawIdentifier);
+    const resolvedDocName = looksLikeMobile
+      ? (selectedHospital.doctorName || `Duty Doctor · ${digitsOnly.slice(-4)}`)
+      : rawIdentifier;
+    const resolvedMobile = looksLikeMobile ? digitsOnly : '';
+    const resolvedDoctorRoom = selectedHospital.doctorRoom || 'OPD Room 101';
 
     setLoading(true);
     try {
@@ -806,10 +827,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
       const res = loginDoctor(
-        cleanDocName,
+        resolvedDocName,
         selectedHospital.name,
         resolvedDoctorRoom,
-        staffMobile,
+        resolvedMobile,
         undefined,
         joinedPin,
         selectedHospital.id,
@@ -827,10 +848,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               'qcare_staff_profile',
               JSON.stringify({
                 hospitalCode: selectedHospital.code,
-                doctorName: cleanDocName,
-                department: doctorDeptInput.trim(),
-                room: resolvedDoctorRoom,
-                mobile: cleaned,
+                identifier: rawIdentifier,
               })
             );
           } else {
@@ -851,7 +869,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // Lab Submit
+  // Lab Submit (Minimal Hospital + Diagnostic Room + PIN)
   const handleLabSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -872,7 +890,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     const targetBay = labBayId || departments[0]?.id || 'dept-pathology';
-    const targetStaff = labStaffId.trim() || 'TECH-01';
+    const targetStaff = 'TECH-01';
 
     setLoading(true);
     try {
@@ -900,7 +918,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // Pharmacy Submit
+  // Pharmacy Submit (Minimal Hospital + Counter/ID + PIN)
   const handlePharmacySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -920,8 +938,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    const targetPharmacist = pharmName.trim() || 'Duty Pharmacist';
-    const targetDispensary = pharmacyStationName.trim() || `${selectedHospital.shortName} Pharmacy`;
+    const targetPharmacist = pharmName.trim() || 'PHARM-01';
+    const targetDispensary = `${selectedHospital.shortName} Pharmacy`;
     setLoading(true);
     try {
       const authRes = await authenticateStationBackend(selectedHospital.code, 'pharmacist', joinedPin);
@@ -948,24 +966,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  // Patient Submit
+  // Patient Submit (Single unified input: Receipt Token / Pass ID or Registered Mobile)
   const handlePatientSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setPatientMatches([]);
-    const query = patientToken.trim() || patientMobile.trim();
+    const query = patientLookupQuery.trim();
     if (!query) {
       setError(
         lang === 'hi'
-          ? 'कृपया पर्ची टोकन नंबर, UHID या पंजीकृत मोबाइल दर्ज करें।'
-          : 'Please enter a valid Token, UHID, Name, or Mobile number.'
+          ? 'कृपया पर्ची टोकन नंबर, UHID या मोबाइल नंबर दर्ज करें।'
+          : 'Please enter a valid Pass ID, UHID, Name, or Mobile number.'
       );
       return;
     }
 
     setLoading(true);
     try {
-      const remote = await workspaceApi.publicPassLookup(query, selectedHospital?.code);
+      const remote = await workspaceApi.publicPassLookup(query, undefined);
       if (remote.matches && remote.matches.length > 1) {
         setPatientMatches(remote.matches);
         return;
@@ -999,9 +1017,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           name: p.name,
           uhid: p.uhid,
           opdTokenNumber: p.opdTokenNumber,
+          hospitalCode: p.hospitalCode,
+          qrSessionId: p.qrSessionId,
         }))
       );
     }
+  };
+
+  const handleSelectMatchedPass = async (match: { id: string; name: string; uhid: string; opdTokenNumber: string; hospitalCode?: string; qrSessionId?: string }) => {
+    setError('');
+    setLoading(true);
+    try {
+      const remote = await workspaceApi.publicPassLookup(match.qrSessionId || match.uhid || match.opdTokenNumber, match.hospitalCode);
+      if (remote.patient) {
+        upsertPublicPatientPassAction({
+          hospitalCode: remote.hospital?.code,
+          fetchedAt: remote.fetchedAt,
+          patient: remote.patient,
+          tokens: remote.tokens || [],
+          hospitalActiveTokens: remote.hospitalActiveTokens || [],
+          reports: remote.reports || [],
+          prescriptions: remote.prescriptions || [],
+          dispenses: remote.dispenses || [],
+        });
+        return;
+      }
+    } catch {
+      // Offline store switch fallback
+    } finally {
+      setLoading(false);
+    }
+    selectAndLoginPatient(match.id);
   };
 
   // New Patient Self-Registration Submit
@@ -1108,7 +1154,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           1. STICKY FADED-BLUR HEADER (Shared with LandingPage)
       ========================================== */}
       <header className="qc-sticky-header sticky top-0 z-[70]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-[58px] flex items-center justify-between gap-2">
           {/* Top Left: Back to Home + QCare Brand Mark */}
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
             {onBackToHome && (
@@ -1116,7 +1162,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 type="button"
                 onClick={onBackToHome}
                 aria-label={lang === 'hi' ? 'होम पर वापस जाएं' : 'Back to Home'}
-                className="qc-header-pill !px-2 sm:!px-3.5 !py-2 !min-h-[40px] !text-xs inline-flex items-center gap-1.5 shrink-0"
+                className="qc-header-pill !px-2 sm:!px-3.5 !py-1.5 !min-h-[36px] !text-xs inline-flex items-center gap-1.5 shrink-0"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{lang === 'hi' ? 'होम' : 'Home'}</span>
@@ -1125,7 +1171,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <img
               src="/logo-glossy.png"
               alt="QCare"
-              className="h-5 sm:h-8 w-auto object-contain select-none shrink-0"
+              className="h-8 sm:h-10 w-auto object-contain select-none shrink-0"
             />
           </div>
 
@@ -1220,11 +1266,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       {/* ==========================================
           2. TOP-ALIGNED TWO-COLUMN STAGE (Zero Vertical Push So Login Button Is Visible Immediately)
       ========================================== */}
-      <main className="flex-1 relative px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-8">
+      <main className="flex-1 relative px-4 sm:px-6 lg:px-8 pt-2 sm:pt-3 pb-4">
         {/* Decorative Rounded White Canopy Backing (Tinted Clinical Surface Below) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-52 sm:h-60 bg-[var(--bg-surface)] rounded-b-[2rem] sm:rounded-b-[3rem] border-b border-[var(--border-tint)] shadow-[0_14px_34px_-26px_rgba(16,42,67,0.12)] overflow-hidden"
+          className="pointer-events-none absolute inset-x-0 top-0 h-36 sm:h-40 bg-[var(--bg-surface)] rounded-b-[2rem] sm:rounded-b-[2.5rem] border-b border-[var(--border-tint)] shadow-[0_14px_34px_-26px_rgba(16,42,67,0.12)] overflow-hidden"
         >
           <QCareDotPattern
             width={22}
@@ -1234,15 +1280,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           />
         </div>
 
-        <div className="relative z-10 w-full max-w-[1140px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-9 items-start">
+        <div className="relative z-20 w-full max-w-[1140px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-7 items-start">
 
           {/* ==========================================
-              LEFT PANEL: HEADLINE + REAL HOSPITAL VISUAL + PROPER HOSPITAL SELECTION
+              LEFT PANEL: COMPACT HEADLINE + HOSPITAL SELECTION ABOVE FULL VISIBLE PHOTO
           ========================================== */}
-          <div className="lg:col-span-6 order-2 lg:order-1 space-y-4">
+          <div className="lg:col-span-6 order-2 lg:order-1 space-y-2.5">
             {/* Compact Desktop Canopy Title (Hidden above mobile form so mobile lands directly on inputs) */}
-            <div className="hidden lg:block max-w-xl pb-1">
-              <QCareShinyText className="text-[11px] font-bold tracking-[0.18em] uppercase">
+            <div className="hidden lg:block max-w-xl pb-0">
+              <QCareShinyText className="text-[10.5px] font-bold tracking-[0.18em] uppercase">
                 {isPatientTrack
                   ? (lang === 'hi' ? 'मरीज़ स्वयं-सेवा पोर्टल' : 'Patient OPD & Reports')
                   : (lang === 'hi' ? 'अस्पताल क्लिनिकल डेस्क' : 'Hospital Clinical Staff')}
@@ -1251,7 +1297,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <QCareTextEffect
                 key={`${activeTab}-${patientSubMode}-${lang}`}
                 as="h1"
-                className="text-[1.95rem] font-extrabold text-[var(--sidebar-bg)] tracking-tight leading-[1.15] mt-1.5 text-balance"
+                className="text-[1.55rem] sm:text-[1.72rem] font-extrabold text-[var(--sidebar-bg)] tracking-tight leading-[1.12] mt-0.5 text-balance"
               >
                 {isPatientTrack
                   ? (patientSubMode === 'register'
@@ -1264,7 +1310,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       : (lang === 'hi' ? 'डॉक्टर ओपीडी एवं रिसेप्शन लॉगिन' : 'Doctor OPD & consultation sign in.')}
               </QCareTextEffect>
 
-              <p className="text-sm text-[var(--text-secondary)] leading-[1.55] max-w-prose mt-1.5">
+              <p className="text-[13px] text-[var(--text-secondary)] leading-[1.4] max-w-prose mt-1">
                 {isPatientTrack
                   ? (lang === 'hi'
                       ? 'अस्पताल चुनें, ओपीडी पास बनाएं या अपना मौजूदा टोकन खोलें।'
@@ -1275,14 +1321,81 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </p>
             </div>
 
-            {/* Real Hospital Photography Frame synced smoothly to active portal mode */}
+            {/* Interactive Hospital Selector ABOVE Photo Frame so dropdowns open cleanly without footer overlap or scrolling */}
+            <QCareBlurFade delay={0.05}>
+              <QCareMagicCard
+                allowOverflow
+                className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-tint)] p-3 sm:p-3.5 space-y-2 shadow-[0_10px_28px_-20px_rgba(16,42,67,0.12)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
+                      {lang === 'hi' ? 'अस्पताल चयन' : 'Hospital Selection'}
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--sidebar-bg)] leading-snug truncate">
+                      {selectedHospital
+                        ? selectedHospital.name
+                        : (lang === 'hi' ? 'नाम, शहर या कोड से अस्पताल चुनें' : 'Find or pick your hospital below')}
+                    </h3>
+                  </div>
+                  {selectedHospital && (
+                    <button
+                      type="button"
+                      onClick={handleClearHospital}
+                      className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent-primary)] px-2 py-1 rounded-lg hover:bg-[var(--bg-canvas)] transition-colors cursor-pointer shrink-0"
+                    >
+                      {lang === 'hi' ? 'बदलें' : 'Switch'}
+                    </button>
+                  )}
+                </div>
+
+                <QCareHospitalSearchBar
+                  compact
+                  showQuickChips
+                  recentHospital={recentHospital}
+                  selectedHospital={selectedHospital}
+                  controlledQuery={hospitalCodeInput}
+                  onQueryChange={handleHospitalCodeChange}
+                  onSelectHospital={handleSelectHospital}
+                  onClear={handleClearHospital}
+                  lang={lang}
+                />
+
+                {selectedHospital && (
+                  <div className="pt-1.5 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-x-2.5 gap-y-1 text-[11px]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      <span className="text-[var(--text-secondary)] truncate">{selectedHospital.address}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                      <span className="text-[var(--text-primary)] font-medium tabular-nums truncate">
+                        {selectedHospital.opdTimings || 'Mon – Sat · 08:30 AM – 04:30 PM'}
+                      </span>
+                    </div>
+                    {(selectedHospital.departmentsList?.length || 0) > 0 && (
+                      <div className="sm:col-span-2 text-[10.5px] text-[var(--text-secondary)] truncate">
+                        <span className="font-semibold text-[var(--sidebar-bg)]">
+                          {selectedHospital.departmentsList?.length} {lang === 'hi' ? 'विभाग:' : 'Departments:'}
+                        </span>{' '}
+                        {selectedHospital.departmentsList?.slice(0, 3).join(' · ')}
+                        {(selectedHospital.departmentsList?.length || 0) > 3
+                          ? ` +${(selectedHospital.departmentsList?.length || 0) - 3}`
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </QCareMagicCard>
+            </QCareBlurFade>
+
+            {/* Progressive Hospital Photography Frame below Selector — compacted height so full photo + caption remain visible above fold */}
             {customImage ? (
-              <div className="w-full aspect-[16/9] rounded-2xl border border-[var(--border-tint)] bg-[var(--bg-surface)] shadow-sm overflow-hidden">
-                <img
+              <div className="w-full aspect-[16/7.6] rounded-2xl border border-[var(--border-tint)] bg-[var(--bg-surface)] shadow-sm overflow-hidden">
+                <QCareProgressiveImage
                   src={customImage}
                   alt="Hospital Operations"
                   className="w-full h-full object-cover pointer-events-none select-none"
-                  draggable={false}
                 />
               </div>
             ) : (
@@ -1318,15 +1431,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       title: lang === 'hi' ? 'अस्पताल फार्मेसी दवा वितरण' : 'Hospital Pharmacy Dispensing',
                     },
                   ].map((slide) => (
-                    <div key={slide.src} className="relative aspect-[16/8.2] bg-slate-900">
-                      <img
+                    <div key={slide.src} className="relative aspect-[16/7.4] bg-slate-900">
+                      <QCareProgressiveImage
                         src={slide.src}
                         alt={slide.title}
                         className="w-full h-full object-cover select-none"
-                        draggable={false}
                       />
-                      <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent" />
-                      <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between gap-2 text-white">
+                      <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/75 via-slate-950/25 to-transparent" />
+                      <div className="absolute bottom-2.5 left-4 right-4 flex items-center justify-between gap-2 text-white">
                         <span className="text-xs font-semibold tracking-tight truncate">{slide.title}</span>
                         {selectedHospital && (
                           <span className="text-[11px] font-bold tracking-wider uppercase text-teal-300 tabular-nums shrink-0">
@@ -1339,71 +1451,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </QCareTransitionPanel>
               </div>
             )}
-
-            {/* Proper Interactive Hospital Selector & Honest Campus Overview */}
-            <QCareBlurFade delay={0.12}>
-              <QCareMagicCard className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-tint)] p-4 sm:p-5 space-y-3.5 shadow-[0_10px_28px_-20px_rgba(16,42,67,0.12)]">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
-                      {lang === 'hi' ? 'अस्पताल चयन' : 'Hospital Selection'}
-                    </div>
-                    <h3 className="text-sm sm:text-base font-bold text-[var(--sidebar-bg)] mt-0.5">
-                      {selectedHospital
-                        ? selectedHospital.name
-                        : (lang === 'hi' ? 'नाम, शहर या कोड से अस्पताल चुनें' : 'Find or pick your hospital below')}
-                    </h3>
-                  </div>
-                  {selectedHospital && (
-                    <button
-                      type="button"
-                      onClick={handleClearHospital}
-                      className="text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--accent-primary)] px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-canvas)] transition-colors cursor-pointer shrink-0"
-                    >
-                      {lang === 'hi' ? 'बदलें' : 'Switch'}
-                    </button>
-                  )}
-                </div>
-
-                <QCareHospitalSearchBar
-                  compact
-                  showQuickChips
-                  recentHospital={recentHospital}
-                  selectedHospital={selectedHospital}
-                  controlledQuery={hospitalCodeInput}
-                  onQueryChange={handleHospitalCodeChange}
-                  onSelectHospital={handleSelectHospital}
-                  onClear={handleClearHospital}
-                  lang={lang}
-                />
-
-                {selectedHospital && (
-                  <div className="pt-2.5 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    <div className="flex items-start gap-2">
-                      <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
-                      <span className="text-[var(--text-secondary)] leading-snug">{selectedHospital.address}</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
-                      <span className="text-[var(--text-primary)] font-medium tabular-nums">
-                        {selectedHospital.opdTimings || 'Mon – Sat · 08:30 AM – 04:30 PM'}
-                      </span>
-                    </div>
-                    {(selectedHospital.departmentsList?.length || 0) > 0 && (
-                      <div className="sm:col-span-2 text-[11px] text-[var(--text-secondary)]">
-                        <span className="font-semibold text-[var(--sidebar-bg)]">
-                          {selectedHospital.departmentsList?.length} {lang === 'hi' ? 'विभाग:' : 'Departments:'}
-                        </span>{' '}
-                        {selectedHospital.departmentsList?.slice(0, 5).join(' · ')}
-                        {(selectedHospital.departmentsList?.length || 0) > 5
-                          ? ` +${(selectedHospital.departmentsList?.length || 0) - 5}`
-                          : ''}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </QCareMagicCard>
-            </QCareBlurFade>
           </div>
 
           {/* ==========================================
@@ -1430,7 +1477,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </p>
             </div>
 
-            <div className="relative w-full max-w-[490px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl shadow-[0_18px_40px_-20px_rgba(16,42,67,0.16)] p-4 sm:p-5 flex flex-col">
+            <div className="relative w-full max-w-[490px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-3xl shadow-[0_18px_40px_-20px_rgba(16,42,67,0.16)] p-3.5 sm:p-4 flex flex-col">
                 <QCareShineBorder borderWidth={1.5} className="rounded-3xl" />
 
                 {/* Track-Scoped Smooth Spring Tabs (Never mix Patient & Staff in the same tab strip) */}
@@ -1442,7 +1489,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setPatientSubMode(nextMode);
                       setError('');
                     }}
-                    className="mb-3.5"
+                    className="mb-2.5"
                     items={[
                       { id: 'lookup', label: lang === 'hi' ? 'मेरा पास देखें' : 'Track My Pass' },
                       { id: 'register', label: lang === 'hi' ? 'नया पंजीकरण' : 'New Patient' },
@@ -1456,7 +1503,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setActiveTab(nextRole);
                       setError('');
                     }}
-                    className="mb-3.5"
+                    className="mb-2.5"
                     items={[
                       { id: 'staff', label: lang === 'hi' ? 'डॉक्टर ओपीडी' : 'Doctor OPD' },
                       { id: 'lab', label: lang === 'hi' ? 'लैब काउंटर' : 'Lab Counter' },
@@ -1465,8 +1512,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   />
                 )}
 
-                {/* Generous Uncrowded Card Heading */}
-                <div className="mb-3.5 space-y-1">
+                {/* Compact Card Heading */}
+                <div className="mb-2 space-y-0.5">
                   <h2 className="text-lg sm:text-xl font-bold text-[var(--sidebar-bg)] tracking-tight text-balance leading-tight">
                     {activeTab === 'staff' && (lang === 'hi' ? 'डॉक्टर ओपीडी लॉगिन' : 'Doctor OPD Sign In')}
                     {activeTab === 'lab' && (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
@@ -1476,18 +1523,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       : (lang === 'hi' ? 'अपना मरीज़ पास खोलें' : 'Track My Pass'))}
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-prose">
-                    {activeTab === 'staff' && (lang === 'hi' ? 'अस्पताल चुनें, अपना नाम, कक्ष (वैकल्पिक) और 4-अंकों का पिन डालें।' : 'Select hospital, enter your name, chamber (optional), and 4-digit PIN.')}
-                    {activeTab === 'lab' && (lang === 'hi' ? 'जाँच कक्ष चुनें और 4-अंकों का स्टाफ पिन दर्ज करें।' : 'Select your diagnostic room and enter staff credentials.')}
-                    {activeTab === 'pharmacy' && (lang === 'hi' ? 'फार्मासिस्ट नाम और काउंटर पिन दर्ज करें।' : 'Enter pharmacist details and verify prescriptions.')}
+                    {activeTab === 'staff' && (lang === 'hi' ? 'अस्पताल, डॉक्टर आईडी/मोबाइल और 4-अंकों का पिन डालें।' : 'Select hospital, enter your Doctor ID or mobile, and 4-digit PIN.')}
+                    {activeTab === 'lab' && (lang === 'hi' ? 'अस्पताल, जाँच कक्ष और 4-अंकों का पिन चुनें।' : 'Select hospital, diagnostic room, and 4-digit PIN.')}
+                    {activeTab === 'pharmacy' && (lang === 'hi' ? 'अस्पताल, काउंटर/स्टाफ आईडी और पिन डालें।' : 'Select hospital, enter counter ID, and 4-digit PIN.')}
                     {activeTab === 'patient' && (patientSubMode === 'register'
                       ? (lang === 'hi' ? 'अस्पताल चुनकर अपनी बेसिक जानकारी भरें।' : 'Choose your hospital and fill in your visit details.')
-                      : (lang === 'hi' ? 'टोकन नंबर या मोबाइल से लाइव स्थिति देखें।' : 'Enter your receipt token or registered mobile number.'))}
+                      : (lang === 'hi' ? 'अपना टोकन नंबर, UHID या मोबाइल दर्ज करें।' : 'Enter your token number, UHID, or registered mobile.'))}
                   </p>
                 </div>
 
               {/* Inline Error */}
               {error && (
-                <div className="mb-3 p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+                <div className="mb-2.5 p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
                   {error}
                 </div>
               )}
@@ -1496,7 +1543,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   SCALABLE HOSPITAL SEARCH SELECTOR (Handles 6 to 1,800+ Hospitals)
               ========================================== */}
               {(activeTab !== 'patient' || patientSubMode === 'register') && (
-                <div className="mb-3.5">
+                <div className="mb-3">
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
@@ -1527,79 +1574,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </div>
               )}
 
-              {/* Form Content: Staff (Doctor enters their own identity & department) */}
+              {/* Form Content: Minimal Doctor Sign In (Hospital + ID/Mobile + PIN) */}
               {activeTab === 'staff' && (
                 <form onSubmit={handleStaffSubmit} className="space-y-2.5">
                   <div>
                     <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                      {lang === 'hi' ? 'आपका नाम (डॉक्टर)' : 'Doctor Name *'}
+                      {lang === 'hi' ? 'डॉक्टर आईडी या मोबाइल नंबर *' : 'Doctor ID or Mobile Number *'}
                     </label>
                     <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
                       <input
                         type="text"
-                        value={doctorNameInput}
-                        onChange={e => setDoctorNameInput(e.target.value)}
-                        placeholder={lang === 'hi' ? 'जैसे डॉ. अदिति राव' : 'e.g. Dr. Aditi Rao'}
-                        className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
-                      />
-                      <span className="qc-underline-bar" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                        {lang === 'hi' ? 'विभाग' : 'Department'}
-                      </label>
-                      <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
-                        <input
-                          type="text"
-                          list="qcare-hospital-depts"
-                          value={doctorDeptInput}
-                          onChange={e => setDoctorDeptInput(e.target.value)}
-                          placeholder={selectedHospital?.departmentsList?.[0] || 'Internal Medicine'}
-                          className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
-                        />
-                        <datalist id="qcare-hospital-depts">
-                          {(selectedHospital?.departmentsList || []).map(dept => (
-                            <option key={dept} value={dept} />
-                          ))}
-                        </datalist>
-                        <span className="qc-underline-bar" />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                        {lang === 'hi' ? 'ओपीडी कक्ष' : 'OPD Chamber'}
-                      </label>
-                      <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
-                        <input
-                          type="text"
-                          value={doctorRoomInput}
-                          onChange={e => setDoctorRoomInput(e.target.value)}
-                          placeholder={lang === 'hi' ? 'जैसे चैंबर 204' : 'e.g. Chamber 204'}
-                          className="w-full h-10 px-3 text-base md:text-sm text-slate-900 bg-transparent outline-none font-medium"
-                        />
-                        <span className="qc-underline-bar" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                      {lang === 'hi' ? 'पंजीकृत मोबाइल' : 'Registered mobile'}
-                    </label>
-                    <div className="qc-underline-wrap relative flex rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
-                      <span className="inline-flex items-center px-3 bg-slate-50 text-slate-600 font-semibold text-xs border-r border-slate-300">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        maxLength={10}
-                        value={staffMobile}
-                        onChange={e => setStaffMobile(e.target.value.replace(/\D/g, ''))}
-                        placeholder="98100 11001"
+                        value={staffIdentifier}
+                        onChange={e => setStaffIdentifier(e.target.value)}
+                        placeholder={lang === 'hi' ? 'उदा. DR-204 या 9821473620' : 'e.g. DR-204 or 9821473620'}
                         className="w-full h-10 px-3 text-base md:text-sm tabular-nums text-slate-900 bg-transparent outline-none font-medium"
                       />
                       <span className="qc-underline-bar" />
@@ -1645,7 +1632,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 </form>
               )}
 
-              {/* Form Content: Lab */}
+              {/* Form Content: Minimal Lab (Hospital + Diagnostic Room + PIN) */}
               {activeTab === 'lab' && (
                 <form onSubmit={handleLabSubmit} className="space-y-3">
                   <BaySelect
@@ -1655,19 +1642,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     disabled={loading}
                     lang={lang}
                   />
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
-                      {lang === 'hi' ? 'स्टाफ आईडी' : 'Staff ID'}
-                    </label>
-                    <input
-                      type="text"
-                      value={labStaffId}
-                      onChange={e => setLabStaffId(e.target.value)}
-                      placeholder="TECH-01"
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none shadow-xs font-medium"
-                    />
-                  </div>
 
                   <PinInput
                     pin={labPin}
@@ -1679,7 +1653,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     autoFocusFirst={false}
                   />
 
-                  <div className="flex items-center justify-end pt-1">
+                  <div className="flex items-center justify-end pt-0.5">
                     <button
                       type="button"
                       onClick={handleDemoFill}
@@ -1690,38 +1664,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-2">
+                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-1">
                     {loading ? (lang === 'hi' ? 'खुल रहा है...' : 'Opening...') : (lang === 'hi' ? 'लैब काउंटर खोलें' : 'Open Lab Counter')}
                   </QCareCapsuleSlideButton>
                 </form>
               )}
 
-              {/* Form Content: Pharmacy */}
+              {/* Form Content: Minimal Pharmacy (Hospital + Counter/Staff ID + PIN) */}
               {activeTab === 'pharmacy' && (
                 <form onSubmit={handlePharmacySubmit} className="space-y-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
-                      {lang === 'hi' ? 'फार्मासिस्ट नाम' : 'Pharmacist Name'}
+                    <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                      {lang === 'hi' ? 'फार्मेसी काउंटर या स्टाफ आईडी' : 'Counter or Pharmacist ID'}
                     </label>
                     <input
                       type="text"
                       value={pharmName}
                       onChange={e => setPharmName(e.target.value)}
-                      placeholder="Meera Kapoor"
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none shadow-xs font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
-                      {lang === 'hi' ? 'फार्मेसी काउंटर' : 'Pharmacy Counter'}
-                    </label>
-                    <input
-                      type="text"
-                      value={pharmacyStationName}
-                      onChange={e => setPharmacyStationName(e.target.value)}
-                      placeholder={selectedHospital ? `${selectedHospital.shortName} Pharmacy` : 'Main Pharmacy'}
-                      className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none shadow-xs font-medium"
+                      placeholder="PHARM-01"
+                      className="w-full h-10 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none shadow-xs font-medium"
                     />
                   </div>
 
@@ -1735,7 +1696,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     autoFocusFirst={false}
                   />
 
-                  <div className="flex items-center justify-end pt-1">
+                  <div className="flex items-center justify-end pt-0.5">
                     <button
                       type="button"
                       onClick={handleDemoFill}
@@ -1746,47 +1707,36 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </button>
                   </div>
 
-                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-2">
+                  <QCareCapsuleSlideButton type="submit" disabled={loading} className="w-full mt-1">
                     {loading ? (lang === 'hi' ? 'खुल रहा है...' : 'Opening...') : (lang === 'hi' ? 'फार्मेसी खोलें' : 'Open Pharmacy')}
                   </QCareCapsuleSlideButton>
                 </form>
               )}
 
-              {/* Form Content: Patient (Existing Pass Lookup + New Patient Self-Registration) */}
+              {/* Form Content: Patient (Single Unified Lookup + Compact New Registration) */}
               {activeTab === 'patient' && (
                 <div className="space-y-3">
                   {patientSubMode === 'lookup' ? (
                     <form onSubmit={handlePatientSubmit} className="space-y-3">
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                          {lang === 'hi' ? 'पर्ची टोकन नंबर' : 'Receipt token number'}
+                        <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1.5">
+                          {lang === 'hi' ? 'टोकन नंबर, UHID या मोबाइल नंबर' : 'Pass ID, UHID or Registered Mobile'}
                         </label>
-                        <input
-                          type="text"
-                          value={patientToken}
-                          onChange={e => setPatientToken(e.target.value.toUpperCase())}
-                          placeholder="QC-9411"
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none shadow-xs font-medium uppercase"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                          {lang === 'hi' ? 'या पंजीकृत मोबाइल' : 'Or registered mobile'}
-                        </label>
-                        <div className="flex rounded-xl border border-slate-300 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-500/20 bg-white overflow-hidden shadow-xs">
-                          <span className="inline-flex items-center px-3.5 bg-slate-50 text-slate-600 font-semibold text-sm border-r border-slate-300">
-                            +91
-                          </span>
+                        <div className="qc-underline-wrap relative rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
                           <input
-                            type="tel"
-                            maxLength={10}
-                            value={patientMobile}
-                            onChange={e => setPatientMobile(e.target.value.replace(/\D/g, ''))}
-                            placeholder="98765 43210"
-                            className="w-full h-11 px-3 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
+                            type="text"
+                            value={patientLookupQuery}
+                            onChange={e => setPatientLookupQuery(e.target.value)}
+                            placeholder={lang === 'hi' ? 'जैसे QC-9411 या 9821473620' : 'e.g. QC-9411 or 9821473620'}
+                            className="w-full h-11 px-3.5 text-base md:text-sm tabular-nums text-slate-900 bg-transparent outline-none font-medium"
                           />
+                          <span className="qc-underline-bar" />
                         </div>
+                        <p className="mt-1.5 text-[11px] text-slate-500">
+                          {lang === 'hi'
+                            ? 'केवल टोकन नंबर या केवल 10 अंकों का मोबाइल दर्ज करें।'
+                            : 'Enter just one — either your receipt token or your mobile number.'}
+                        </p>
                       </div>
 
                       {patientMatches.length > 1 && (
@@ -1799,11 +1749,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               <button
                                 key={m.id}
                                 type="button"
-                                onClick={() => selectAndLoginPatient(m.id)}
+                                onClick={() => handleSelectMatchedPass(m)}
                                 className="w-full px-2.5 py-2 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 text-left text-xs font-semibold text-slate-800 flex items-center justify-between cursor-pointer"
                               >
                                 <span>{m.name}</span>
-                                <span className="text-[11px] text-teal-700 tabular-nums">{m.uhid} · {m.opdTokenNumber}</span>
+                                <span className="text-[11px] text-teal-700 tabular-nums">{m.hospitalCode ? `${m.hospitalCode} · ` : ''}{m.uhid} · {m.opdTokenNumber}</span>
                               </button>
                             ))}
                           </div>
@@ -1836,8 +1786,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       </QCareCapsuleSlideButton>
                     </form>
                   ) : (
-                    <form onSubmit={handlePatientRegisterSubmit} className="space-y-2.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <form onSubmit={handlePatientRegisterSubmit} className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
                           <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
                             {lang === 'hi' ? 'मरीज का पूरा नाम *' : 'Patient Full Name *'}
@@ -1873,30 +1823,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </div>
                       </div>
 
-                      <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                          {lang === 'hi' ? 'मोबाइल नंबर (+91) *' : 'Mobile Number *'}
-                        </label>
-                        <div className="flex rounded-xl border border-slate-300 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-500/20 bg-white overflow-hidden">
-                          <span className="inline-flex items-center px-3 bg-slate-50 text-slate-600 font-semibold text-xs border-r border-slate-300">
-                            +91
-                          </span>
-                          <input
-                            type="tel"
-                            maxLength={10}
-                            required
-                            value={regPhone}
-                            onChange={e => setRegPhone(e.target.value.replace(/\D/g, ''))}
-                            placeholder="9811445566"
-                            className="w-full h-10 px-3 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
-                          />
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <div className="sm:col-span-6">
+                          <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                            {lang === 'hi' ? 'मोबाइल नंबर *' : 'Mobile Number *'}
+                          </label>
+                          <div className="flex rounded-xl border border-slate-300 focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-500/20 bg-white overflow-hidden">
+                            <span className="inline-flex items-center px-2.5 bg-slate-50 text-slate-600 font-semibold text-xs border-r border-slate-300">
+                              +91
+                            </span>
+                            <input
+                              type="tel"
+                              maxLength={10}
+                              required
+                              value={regPhone}
+                              onChange={e => setRegPhone(e.target.value.replace(/\D/g, ''))}
+                              placeholder="9847192503"
+                              className="w-full h-10 px-2.5 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
-                            {lang === 'hi' ? 'उम्र (वर्ष) *' : 'Age *'}
+                        <div className="sm:col-span-3">
+                          <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                            {lang === 'hi' ? 'उम्र *' : 'Age *'}
                           </label>
                           <input
                             type="number"
@@ -1906,34 +1856,35 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             value={regAge}
                             onChange={e => setRegAge(e.target.value)}
                             placeholder="34"
-                            className="w-full h-10 px-3 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
+                            className="w-full h-10 px-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm tabular-nums text-slate-900 bg-white outline-none font-medium"
                           />
                         </div>
-                        <div>
-                          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+
+                        <div className="sm:col-span-3">
+                          <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
                             {lang === 'hi' ? 'लिंग *' : 'Gender *'}
                           </label>
                           <select
                             value={regGender}
                             onChange={e => setRegGender(e.target.value as 'Male' | 'Female' | 'Other')}
-                            className="w-full h-10 px-2.5 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none font-medium cursor-pointer"
+                            className="w-full h-10 px-2 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none font-medium cursor-pointer"
                           >
-                            <option value="Male">{lang === 'hi' ? 'पुरुष (Male)' : 'Male'}</option>
-                            <option value="Female">{lang === 'hi' ? 'महिला (Female)' : 'Female'}</option>
-                            <option value="Other">{lang === 'hi' ? 'अन्य (Other)' : 'Other'}</option>
+                            <option value="Male">{lang === 'hi' ? 'पुरुष' : 'Male'}</option>
+                            <option value="Female">{lang === 'hi' ? 'महिला' : 'Female'}</option>
+                            <option value="Other">{lang === 'hi' ? 'अन्य' : 'Other'}</option>
                           </select>
                         </div>
                       </div>
 
                       <div>
-                        <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider block mb-1">
+                        <label className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider block mb-1">
                           {lang === 'hi' ? 'लक्षण या परामर्श कारण' : 'Complaint / Visit Reason'}
                         </label>
                         <input
                           type="text"
                           value={regComplaint}
                           onChange={e => setRegComplaint(e.target.value)}
-                          placeholder={lang === 'hi' ? 'वैकल्पिक — जैसे बुखार, रूटीन जांच' : 'Optional — e.g. Fever, chest pain, follow-up'}
+                          placeholder={lang === 'hi' ? 'वैकल्पिक — जैसे बुखार, रूटीन जांच' : 'Optional — e.g. Fever, routine follow-up'}
                           className="w-full h-10 px-3 rounded-xl border border-slate-300 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 text-base md:text-sm text-slate-900 bg-white outline-none"
                         />
                       </div>
@@ -1975,13 +1926,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       {/* ==========================================
           3. CLEAN TINTED FOOTER BAR
       ========================================== */}
-      <footer className="flex-none min-h-[48px] px-4 sm:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[var(--text-secondary)] bg-transparent border-t border-[var(--border-tint)]/70 select-none">
+      <footer className="relative z-0 flex-none min-h-[48px] px-4 sm:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[var(--text-secondary)] bg-transparent border-t border-[var(--border-tint)]/70 select-none">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-[var(--sidebar-bg)]">© 2026 QCare</span>
           <span className="text-[var(--text-muted)]">•</span>
           <span className="text-[var(--text-secondary)] hidden sm:inline">Hospital OPD & Diagnostic Queue Portal</span>
         </div>
-        <div className="flex items-center gap-4 font-medium">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 font-medium">
           <button
             type="button"
             onClick={() => setShowContactModal(true)}
@@ -2005,11 +1956,39 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           >
             {lang === 'hi' ? 'सहायता' : 'Help'}
           </button>
+          {onNavigateInfo && (
+            <>
+              <span className="text-[var(--text-muted)]">·</span>
+              <button
+                type="button"
+                onClick={() => onNavigateInfo('contact')}
+                className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
+              >
+                {lang === 'hi' ? 'संपर्क करें' : 'Contact'}
+              </button>
+              <span className="text-[var(--text-muted)]">·</span>
+              <button
+                type="button"
+                onClick={() => onNavigateInfo('privacy')}
+                className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
+              >
+                {lang === 'hi' ? 'गोपनीयता' : 'Privacy'}
+              </button>
+              <span className="text-[var(--text-muted)]">·</span>
+              <button
+                type="button"
+                onClick={() => onNavigateInfo('terms')}
+                className="hover:text-[var(--sidebar-bg)] cursor-pointer transition-colors"
+              >
+                {lang === 'hi' ? 'शर्तें' : 'Terms'}
+              </button>
+            </>
+          )}
         </div>
       </footer>
 
       {/* ==========================================
-          4. QBIE ASSISTANT (Freestanding Moveable Mascot + Responsive Notification Balloon)
+          4. QBIE ASSISTANT (Freestanding Moveable Mascot + Crisp Fallback + Responsive Notification)
       ========================================== */}
       {!showQbieChat && (
         <div
@@ -2028,7 +2007,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 }
           }
           className={`${
-            qbieCustomPosition ? '' : 'hidden sm:flex bottom-14 right-5'
+            qbieCustomPosition ? '' : 'flex bottom-4 right-3 sm:bottom-14 sm:right-5'
           } z-40 items-center select-none`}
         >
           {/* Floating Notification Balloon — hidden on small phones so it never occludes carousel content */}
@@ -2093,15 +2072,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             } transition-transform flex items-center justify-center relative drop-shadow-xl hover:drop-shadow-2xl group`}
             aria-label="Qbie Assistant - Drag to move or click to chat"
           >
-            <img
-              src={`/robot_frames/robot_${qbieFrameIndex}.png`}
-              alt="Qbie"
-              onError={(e) => {
-                e.currentTarget.onerror = null;
-                e.currentTarget.src = '/robot_frames/robot_1.png';
-              }}
-              className="w-full h-full object-contain pointer-events-none select-none"
-            />
+            <div className="relative w-full h-full flex items-center justify-center">
+              {!qbieImgFailed ? (
+                <img
+                  src={`/robot_frames/robot_${qbieFrameIndex}.png`}
+                  alt="Qbie"
+                  onError={(e) => {
+                    if (!e.currentTarget.src.endsWith('/robot_frames/robot_1.png')) {
+                      e.currentTarget.src = '/robot_frames/robot_1.png';
+                    } else {
+                      setQbieImgFailed(true);
+                    }
+                  }}
+                  className="w-full h-full object-contain pointer-events-none select-none"
+                />
+              ) : (
+                <div className="w-full h-full rounded-full bg-gradient-to-br from-[#087C80] to-[#102A43] text-white border-2 border-white shadow-lg flex flex-col items-center justify-center">
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <span className="text-[9px] font-bold tracking-tight mt-0.5">Qbie</span>
+                </div>
+              )}
+            </div>
             {/* Move indicator badge */}
             <div
               title={lang === 'hi' ? 'घसीट कर ले जाएँ' : 'Drag to move'}
@@ -2117,7 +2108,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           QBIE INTERACTIVE CHAT WINDOW (Open State)
       ========================================== */}
       {showQbieChat && (
-        <div className="fixed inset-x-2 bottom-2 top-14 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[380px] sm:h-[530px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-slideUp z-50">
+        <div className="fixed inset-x-2 bottom-2 top-16 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[380px] sm:h-[530px] bg-white rounded-2xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden animate-slideUp z-[120]">
             
             {/* Chat Header */}
             <div className="px-4 py-3 bg-gradient-to-r from-teal-800 to-teal-900 text-white flex items-center justify-between shrink-0">
@@ -2272,7 +2263,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-[#102A43]/[0.16] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-[#102A43]/40 flex items-center justify-center p-4 pt-16 sm:p-6 overflow-y-auto"
           onClick={() => setShowHowItWorks(false)}
         >
           <div
@@ -2323,7 +2314,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[60] bg-[#102A43]/[0.16] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[120] bg-[#102A43]/40 flex items-center justify-center p-4 pt-16 sm:p-6 overflow-y-auto"
           onClick={() => setShowHelpModal(false)}
         >
           <div

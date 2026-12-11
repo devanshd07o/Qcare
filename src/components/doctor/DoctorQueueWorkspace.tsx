@@ -261,7 +261,7 @@ export const DoctorQueueWorkspace: React.FC<DoctorQueueWorkspaceProps> = ({
           </div>
 
           {/* Spacious 2-Line Patient List with Internal Scroll */}
-          <div className="divide-y divide-[#E2E8F0] max-h-[380px] lg:max-h-[580px] overflow-y-auto overscroll-contain">
+          <div className="divide-y divide-[#E2E8F0] max-h-[380px] lg:max-h-[580px] overflow-y-auto overscroll-auto">
             {filteredPatients.length === 0 ? (
               <div className="px-5 py-10 text-center space-y-3">
                 <p className="text-[13px] font-medium text-[#64748B]">

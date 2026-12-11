@@ -1,5 +1,5 @@
-import React, { ButtonHTMLAttributes, ReactNode, useState, useEffect, useId, useCallback } from 'react';
-import { AnimatePresence, motion, useMotionTemplate, useMotionValue, useReducedMotion, type PanInfo, type Transition, type Variant } from 'motion/react';
+import React, { ButtonHTMLAttributes, ReactNode, useState, useEffect, useId, useRef } from 'react';
+import { AnimatePresence, motion, useReducedMotion, type PanInfo, type Transition, type Variant } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 
 /**
@@ -176,7 +176,6 @@ export const QCareTextEffect: React.FC<{
   delay?: number;
 }> = ({ children, className = '', as = 'h1', delay = 0 }) => {
   const reduceMotion = useReducedMotion();
-  const words = children.split(' ');
   const Tag = as;
 
   if (reduceMotion) {
@@ -184,29 +183,18 @@ export const QCareTextEffect: React.FC<{
   }
 
   return (
-    <Tag className={className}>
-      {words.map((word, idx) => (
-        <motion.span
-          key={`${word}-${idx}`}
-          className="inline-block whitespace-pre"
-          initial={{ opacity: 0, y: 12, filter: 'blur(5px)' }}
-          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-          transition={{
-            duration: 0.38,
-            delay: delay + idx * 0.045,
-            ease: [0.22, 1, 0.36, 1],
-          }}
-        >
-          {word}
-          {idx < words.length - 1 ? ' ' : ''}
-        </motion.span>
-      ))}
-    </Tag>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, delay, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <Tag className={className}>{children}</Tag>
+    </motion.div>
   );
 };
 
 /**
- * Staggered blur-fade content reveal
+ * Lightweight smooth entrance reveal (GPU transform/opacity only — zero blur-paint jank on initial load)
  * Adapted from D:\LetsCode\UI_COMPONENTS\magicui\apps\www\registry\magicui\blur-fade.tsx (MIT)
  */
 export const QCareBlurFade: React.FC<{
@@ -223,9 +211,9 @@ export const QCareBlurFade: React.FC<{
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      transition={{ duration: 0.4, delay, ease: [0.22, 1, 0.36, 1] }}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, delay, ease: [0.22, 1, 0.36, 1] }}
     >
       {children}
     </motion.div>
@@ -392,8 +380,8 @@ export const QCarePhotoGallery: React.FC<{
       data-active-slide={`0${activeIdx + 1}`}
     >
       {/* 3D Spring Stacked Card Deck Stage */}
-      <div className="relative mx-auto w-full pb-8 px-1 sm:px-3">
-        <div className="relative aspect-[16/10] w-full">
+      <div className="relative mx-auto w-full pb-5 px-1 sm:px-3">
+        <div className="relative aspect-[16/9] w-full">
           {frames.map((frame, idx) => {
             const depth = (idx - activeIdx + frames.length) % frames.length;
             const pose = DECK_POSES[Math.min(depth, DECK_POSES.length - 1)];
@@ -439,11 +427,10 @@ export const QCarePhotoGallery: React.FC<{
                 }`}
               >
                 <div className="relative h-full w-full overflow-hidden rounded-xl bg-slate-900">
-                  <img
+                  <QCareProgressiveImage
                     src={frame.src}
                     alt={frame.label[lang]}
-                    draggable={false}
-                    loading={idx === 0 ? 'eager' : 'lazy'}
+                    priority={idx === 0 || isTop}
                     className="pointer-events-none select-none h-full w-full object-cover"
                   />
 
@@ -457,7 +444,7 @@ export const QCarePhotoGallery: React.FC<{
 
                     {isTop && (
                       <div
-                        className="pointer-events-auto inline-flex items-center rounded-lg bg-slate-950/65 backdrop-blur-sm border border-white/15 divide-x divide-white/15"
+                        className="pointer-events-auto inline-flex items-center rounded-lg bg-slate-950/80 border border-white/15 divide-x divide-white/15"
                         onPointerDown={(e) => e.stopPropagation()}
                       >
                         <button
@@ -530,86 +517,39 @@ export const QCareDotPattern: React.FC<DotPatternProps> = ({
   cr = 1.15,
   className = '',
 }) => {
-  const patternId = useId();
   return (
-    <svg
+    <div
       aria-hidden="true"
       className={`pointer-events-none absolute inset-0 h-full w-full text-[var(--border-tint)] ${className}`}
-    >
-      <defs>
-        <pattern
-          id={patternId}
-          width={width}
-          height={height}
-          patternUnits="userSpaceOnUse"
-          patternContentUnits="userSpaceOnUse"
-        >
-          <circle cx={width / 2} cy={height / 2} r={cr} fill="currentColor" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" strokeWidth={0} fill={`url(#${patternId})`} />
-    </svg>
+      style={{
+        backgroundImage: `radial-gradient(circle, currentColor ${cr}px, transparent ${cr}px)`,
+        backgroundSize: `${width}px ${height}px`,
+      }}
+    />
   );
 };
 
-/* Pointer-Reactive Spotlight Surface Card (adapted from magicui/magic-card.tsx MIT) */
+/* Crisp Lightweight Elevated Card (Zero JS pointer shaders or mask repaints for smooth 60fps mobile scroll) */
 interface MagicCardProps {
   children: ReactNode;
   className?: string;
   spotlightColor?: string;
   borderGlow?: string;
   gradientSize?: number;
+  allowOverflow?: boolean;
 }
 
 export const QCareMagicCard: React.FC<MagicCardProps> = ({
   children,
   className = '',
-  spotlightColor = 'rgba(8, 124, 128, 0.065)',
-  borderGlow = 'rgba(8, 124, 128, 0.42)',
-  gradientSize = 240,
+  allowOverflow = false,
 }) => {
-  const prefersReduced = useReducedMotion();
-  const mouseX = useMotionValue(-gradientSize);
-  const mouseY = useMotionValue(-gradientSize);
-
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      if (prefersReduced) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      mouseX.set(e.clientX - rect.left);
-      mouseY.set(e.clientY - rect.top);
-    },
-    [mouseX, mouseY, prefersReduced]
-  );
-
-  const handlePointerLeave = useCallback(() => {
-    mouseX.set(-gradientSize);
-    mouseY.set(-gradientSize);
-  }, [mouseX, mouseY, gradientSize]);
-
-  const borderBg = useMotionTemplate`radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${borderGlow}, transparent 75%)`;
-  const innerSpot = useMotionTemplate`radial-gradient(${gradientSize}px circle at ${mouseX}px ${mouseY}px, ${spotlightColor}, transparent 78%)`;
-
   return (
     <div
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      className={`group relative isolate overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_28px_-14px_rgba(16,42,67,0.16)] ${className}`}
+      className={`group relative isolate ${
+        allowOverflow ? 'overflow-visible z-30' : 'overflow-hidden'
+      } rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-[var(--accent-primary)]/45 hover:shadow-[0_12px_24px_-14px_rgba(16,42,67,0.16)] ${className}`}
     >
-      {!prefersReduced && (
-        <>
-          <motion.div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-            style={{ background: borderBg, padding: '1px', mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)', WebkitMaskComposite: 'xor', maskComposite: 'exclude' }}
-          />
-          <motion.div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-px rounded-[inherit] opacity-0 transition-opacity duration-200 group-hover:opacity-100"
-            style={{ background: innerSpot }}
-          />
-        </>
-      )}
       <div className="relative z-10 h-full">{children}</div>
     </div>
   );
@@ -658,6 +598,69 @@ export const QCareTransitionPanel: React.FC<TransitionPanelProps> = ({
           {children[safeIdx]}
         </motion.div>
       </AnimatePresence>
+    </div>
+  );
+};
+
+/* Progressive Blur-Up Image Loader (Zero Blank Flash on Slow Connections) */
+interface ProgressiveImageProps {
+  src: string;
+  alt: string;
+  className?: string;
+  priority?: boolean;
+  fallbackSrc?: string;
+}
+
+export const QCareProgressiveImage: React.FC<ProgressiveImageProps> = ({
+  src,
+  alt,
+  className = '',
+  priority = false,
+  fallbackSrc = '/hospital_bg.jpg',
+}) => {
+  const [loaded, setLoaded] = useState(false);
+  const [activeSrc, setActiveSrc] = useState(src);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    setActiveSrc(src);
+    setLoaded(false);
+  }, [src]);
+
+  useEffect(() => {
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [activeSrc]);
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-gradient-to-br from-[#D7EAEF] via-[#EAF3F5] to-[#CFE4EA]">
+      {/* Subtle low-fidelity tinted surface pulse before decode */}
+      {!loaded && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-tr from-[var(--sidebar-bg)]/15 via-[var(--accent-primary)]/10 to-white/40 animate-pulse"
+        />
+      )}
+      <img
+        ref={imgRef}
+        src={activeSrc}
+        alt={alt}
+        draggable={false}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          if (activeSrc !== fallbackSrc) {
+            setActiveSrc(fallbackSrc);
+          } else {
+            setLoaded(true);
+          }
+        }}
+        className={`${className} transition-opacity duration-200 ease-out ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
     </div>
   );
 };

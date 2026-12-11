@@ -86,15 +86,28 @@ router.get('/dispense-history/:patientId', requireAuth, requireRole('pharmacist'
 
 // GET /api/pharmacy/scan/:qrSessionId
 router.get('/scan/:qrSessionId', requireAuth, requireRole('pharmacist'), async (req: AuthRequest, res: Response): Promise<void> => {
-  const qrSessionId = String(req.params['qrSessionId'] ?? '');
-  const patient = await prisma.patient.findUnique({
-    where: { qrSessionId, hospitalId: req.hospitalId },
-    select: { id: true, name: true, uhid: true, age: true, gender: true, allergies: true },
+  const cleanQuery = String(req.params['qrSessionId'] ?? '').trim().toUpperCase();
+  if (!cleanQuery) { res.status(400).json({ error: 'QR session ID, UHID, or token required' }); return; }
+
+  const patient = await prisma.patient.findFirst({
+    where: {
+      hospitalId: req.hospitalId,
+      isActive: true,
+      OR: [
+        { qrSessionId: cleanQuery },
+        { uhid: cleanQuery },
+        { opdTokenNumber: cleanQuery },
+      ],
+    },
+    select: { id: true, name: true, uhid: true, qrSessionId: true, age: true, gender: true, allergies: true },
   });
   if (!patient) { res.status(404).json({ error: 'No patient found for this QR code' }); return; }
 
   const prescriptions = await prisma.prescription.findMany({
-    where: { patientId: patient.id, status: { in: ['active', 'partially_dispensed'] }, validUntil: { gte: new Date() } },
+    where: {
+      patientId: patient.id,
+      status: { in: ['active', 'partially_dispensed', 'fully_dispensed'] },
+    },
     include: {
       medications: true,
       doctor: { select: { name: true, speciality: true } },

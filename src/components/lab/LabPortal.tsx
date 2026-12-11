@@ -525,7 +525,7 @@ export const LabPortal: React.FC = () => {
             </div>
           </div>
 
-          <div className="divide-y divide-[#E2E8F0] max-h-[540px] overflow-y-auto overscroll-contain">
+          <div className="divide-y divide-[#E2E8F0] max-h-[540px] overflow-y-auto overscroll-auto">
             {visibleTokens.length > 0 ? (
               visibleTokens.map((tok, idx) => {
                 const isCurrent = tok.id === currentToken?.id;

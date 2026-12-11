@@ -91,7 +91,7 @@ export const DiagnosticActivityCard: React.FC<DiagnosticActivityCardProps> = ({
         </span>
       </div>
 
-      <div className="flex-1 max-h-[296px] overflow-y-auto overscroll-contain p-5">
+      <div className="flex-1 max-h-[296px] overflow-y-auto overscroll-auto p-5">
         {rows.length === 0 ? (
           <div className="h-full flex items-center justify-center py-10 text-center">
             <p className="text-[13px] font-normal text-[#64748B]">

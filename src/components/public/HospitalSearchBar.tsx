@@ -227,7 +227,7 @@ export const QCareHospitalSearchBar: React.FC<QCareHospitalSearchBarProps> = ({
       {showDropdown && isOpen && (
         <div
           role="listbox"
-          className="absolute left-0 right-0 mt-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_18px_40px_-16px_rgba(16,42,67,0.22)] overflow-hidden z-[80]"
+          className="absolute left-0 right-0 mt-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_18px_40px_-16px_rgba(16,42,67,0.22)] overflow-hidden z-[95]"
         >
           <div className="px-3.5 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
             <span>

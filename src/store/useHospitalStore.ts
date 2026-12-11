@@ -258,14 +258,20 @@ if (typeof window !== 'undefined') {
     } else {
       const effectiveHosp = hydratedHosp || DEFAULT_HOSPITAL;
       const isVitest = Boolean((import.meta as any).vitest) || (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent));
-      const initialDemo = !isVitest ? createCanonicalDemoDataset(effectiveHosp, hydratedUser) : null;
+      const shouldSeedDefaultHospital =
+        !isVitest &&
+        (effectiveHosp.id === DEFAULT_HOSPITAL.id ||
+          effectiveHosp.code.toUpperCase() === DEFAULT_HOSPITAL.code.toUpperCase());
+      const initialDemo = shouldSeedDefaultHospital
+        ? createCanonicalDemoDataset(DEFAULT_HOSPITAL, hydratedUser)
+        : null;
       state = {
         ...state,
         ...(initialDemo ? {
-          patients: initialDemo.patients.map(p => ({ ...p, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
-          queueTokens: initialDemo.queueTokens.map(t => ({ ...t, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
-          clinicalReports: initialDemo.clinicalReports.map(r => ({ ...r, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
-          prescriptions: initialDemo.prescriptions.map(rx => ({ ...rx, hospitalId: effectiveHosp.id, hospitalCode: effectiveHosp.code })),
+          patients: initialDemo.patients.map(p => ({ ...p, hospitalId: DEFAULT_HOSPITAL.id, hospitalCode: DEFAULT_HOSPITAL.code })),
+          queueTokens: initialDemo.queueTokens.map(t => ({ ...t, hospitalId: DEFAULT_HOSPITAL.id, hospitalCode: DEFAULT_HOSPITAL.code })),
+          clinicalReports: initialDemo.clinicalReports.map(r => ({ ...r, hospitalId: DEFAULT_HOSPITAL.id, hospitalCode: DEFAULT_HOSPITAL.code })),
+          prescriptions: initialDemo.prescriptions.map(rx => ({ ...rx, hospitalId: DEFAULT_HOSPITAL.id, hospitalCode: DEFAULT_HOSPITAL.code })),
         } : {}),
         ...(hydratedUser ? {
           currentUser: hydratedUser,
@@ -416,16 +422,29 @@ function emitChange(immediate: boolean = false) {
   }, 300);
 }
 
-function updateState(updater: (prev: HospitalStoreState) => HospitalStoreState, immediate: boolean = false) {
+function updateState(
+  updater: (prev: HospitalStoreState) => HospitalStoreState,
+  immediate: boolean = false,
+  skipCrossTabSync: boolean = false
+) {
   const next = updater(state);
   if (next === state) return;
-  const changed = next.patients !== state.patients || next.queueTokens !== state.queueTokens ||
-    next.prescriptions !== state.prescriptions || next.clinicalReports !== state.clinicalReports ||
-    next.dispenseRecords !== state.dispenseRecords || next.callingAlert !== state.callingAlert;
-  clinicalDataDirty ||= changed;
+  const changed = !skipSyncEqual(next, state);
+  clinicalDataDirty ||= !skipCrossTabSync && changed;
   state = changed ? { ...next, stateVersion: state.stateVersion + 1, updatedAtMs: Date.now() } : next;
   immediate ||= changed;
   emitChange(immediate);
+}
+
+function skipSyncEqual(next: HospitalStoreState, prev: HospitalStoreState): boolean {
+  return (
+    next.patients === prev.patients &&
+    next.queueTokens === prev.queueTokens &&
+    next.prescriptions === prev.prescriptions &&
+    next.clinicalReports === prev.clinicalReports &&
+    next.dispenseRecords === prev.dispenseRecords &&
+    next.callingAlert === prev.callingAlert
+  );
 }
 
 let _atomicSeq = 0;
@@ -1896,48 +1915,102 @@ export function verifyAndDischargePatientAction(patientId: string, doctorConclus
   }
 }
 
+function buildScopedDemoDataset(
+  targetHosp: Hospital,
+  currentUser: Parameters<typeof createCanonicalDemoDataset>[1]
+) {
+  const dataset = createCanonicalDemoDataset(targetHosp, currentUser);
+  const isDefault =
+    targetHosp.id === DEFAULT_HOSPITAL.id ||
+    targetHosp.code.toUpperCase() === DEFAULT_HOSPITAL.code.toUpperCase();
+  const slug = targetHosp.code.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const nsId = (rawId: string) => (isDefault ? rawId : `${slug}__${rawId}`);
+
+  const scopedDemoPatients = dataset.patients.map(p => {
+    const mappedActiveTokens: Record<string, string> = {};
+    Object.entries(p.activeTokenIds || {}).forEach(([testId, tokId]) => {
+      mappedActiveTokens[testId] = nsId(tokId);
+    });
+    return {
+      ...p,
+      id: nsId(p.id),
+      uhid: isDefault ? p.uhid : `${p.uhid}-${targetHosp.code}`,
+      qrSessionId: isDefault ? p.qrSessionId : `${p.qrSessionId}-${targetHosp.code}`,
+      activeTokenIds: mappedActiveTokens,
+      hospitalId: targetHosp.id,
+      hospitalCode: targetHosp.code
+    };
+  });
+
+  const scopedDemoTokens = dataset.queueTokens.map(t => ({
+    ...t,
+    id: nsId(t.id),
+    patientId: nsId(t.patientId),
+    patientUhid: isDefault ? t.patientUhid : `${t.patientUhid}-${targetHosp.code}`,
+    hospitalId: targetHosp.id,
+    hospitalCode: targetHosp.code
+  }));
+
+  const scopedDemoReports = dataset.clinicalReports.map(r => ({
+    ...r,
+    id: nsId(r.id),
+    patientId: nsId(r.patientId),
+    patientUhid: isDefault ? r.patientUhid : `${r.patientUhid}-${targetHosp.code}`,
+    hospitalId: targetHosp.id,
+    hospitalCode: targetHosp.code
+  }));
+
+  const scopedDemoPrescriptions = dataset.prescriptions.map(rx => ({
+    ...rx,
+    id: nsId(rx.id),
+    patientId: nsId(rx.patientId),
+    patientUhid: isDefault ? rx.patientUhid : `${rx.patientUhid}-${targetHosp.code}`,
+    hospitalId: targetHosp.id,
+    hospitalCode: targetHosp.code
+  }));
+
+  return {
+    demoPatIds: new Set(scopedDemoPatients.map(p => p.id)),
+    demoTokIds: new Set(scopedDemoTokens.map(t => t.id)),
+    demoRepIds: new Set(scopedDemoReports.map(r => r.id)),
+    demoRxIds: new Set(scopedDemoPrescriptions.map(rx => rx.id)),
+    scopedDemoPatients,
+    scopedDemoTokens,
+    scopedDemoReports,
+    scopedDemoPrescriptions,
+  };
+}
+
 /**
- * Load Demo Scenario (Rameshwar Sharma) — non-destructive for existing dynamic patients
+ * Load Demo Scenario (Rameshwar Sharma) — isolated to DEFAULT_HOSPITAL (MAX-01)
  */
 export function loadDemoScenarioAction() {
   const nextHistory = pushNavigationHistory('Previous View');
   updateState(prev => {
-    const dataset = createCanonicalDemoDataset(prev.currentHospital, prev.currentUser);
-    const demoPatIds = new Set(dataset.patients.map(p => p.id));
-    const demoTokIds = new Set(dataset.queueTokens.map(t => t.id));
-    const demoRepIds = new Set(dataset.clinicalReports.map(r => r.id));
-    const demoRxIds = new Set(dataset.prescriptions.map(rx => rx.id));
+    const targetHosp = DEFAULT_HOSPITAL;
+    const {
+      demoPatIds,
+      demoTokIds,
+      demoRepIds,
+      demoRxIds,
+      scopedDemoPatients,
+      scopedDemoTokens,
+      scopedDemoReports,
+      scopedDemoPrescriptions,
+    } = buildScopedDemoDataset(targetHosp, prev.currentUser);
 
-    const dynamicPatients = prev.patients.filter(p => !demoPatIds.has(p.id));
-    const dynamicTokens = prev.queueTokens.filter(t => !demoTokIds.has(t.id));
-    const dynamicReports = prev.clinicalReports.filter(r => !demoRepIds.has(r.id));
-    const dynamicPrescriptions = prev.prescriptions.filter(rx => !demoRxIds.has(rx.id));
-
-    const scopedDemoPatients = dataset.patients.map(p => ({
-      ...p,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoTokens = dataset.queueTokens.map(t => ({
-      ...t,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoReports = dataset.clinicalReports.map(r => ({
-      ...r,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoPrescriptions = dataset.prescriptions.map(rx => ({
-      ...rx,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
+    const dynamicPatients = prev.patients.filter(p => !belongsToHospital(p, targetHosp) || !demoPatIds.has(p.id));
+    const dynamicTokens = prev.queueTokens.filter(t => !belongsToHospital(t, targetHosp) || !demoTokIds.has(t.id));
+    const dynamicReports = prev.clinicalReports.filter(r => !belongsToHospital(r, targetHosp) || !demoRepIds.has(r.id));
+    const dynamicPrescriptions = prev.prescriptions.filter(rx => !belongsToHospital(rx, targetHosp) || !demoRxIds.has(rx.id));
     const rameshwar = scopedDemoPatients.find(p => p.id === 'pat-rameshwar') || scopedDemoPatients[0];
 
     return {
       ...prev,
       navigationHistory: nextHistory,
+      currentHospital: targetHosp,
+      departments: getDepartmentsForHospital(targetHosp.code || targetHosp.id),
+      counters: getCountersForHospital(targetHosp.code || targetHosp.id),
       patients: [...scopedDemoPatients, ...dynamicPatients],
       queueTokens: [...scopedDemoTokens, ...dynamicTokens],
       clinicalReports: [...scopedDemoReports, ...dynamicReports],
@@ -1956,6 +2029,20 @@ export function loadDemoScenarioAction() {
   }, true);
 }
 
+function hospitalTokenSignature(tokens: QueueToken[]): string {
+  return tokens
+    .map(t => `${t.id}:${t.departmentId}:${t.status}:${t.queuePosition ?? ''}:${t.counterId || ''}:${t.roomNo || ''}`)
+    .sort()
+    .join('|');
+}
+
+function hospitalPatientSignature(patients: Patient[]): string {
+  return patients
+    .map(p => `${p.id}:${p.status}:${p.doctorReviewStatus}:${p.prescribedTests.join(',')}:${p.completedTests.join(',')}:${p.currentLockedDestinationTestId || ''}`)
+    .sort()
+    .join('|');
+}
+
 export function hydrateHospitalWorkspaceAction(snapshot: {
   patients: Patient[];
   queueTokens: QueueToken[];
@@ -1966,6 +2053,25 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
   if (hasPendingSync()) return;
   updateState(prev => {
     const activeHosp = prev.currentHospital;
+    const prevScopedPatients = prev.patients.filter(p => belongsToHospital(p, activeHosp));
+    const prevScopedTokens = prev.queueTokens.filter(t => belongsToHospital(t, activeHosp));
+    const prevScopedReports = prev.clinicalReports.filter(r => belongsToHospital(r, activeHosp));
+    const prevScopedRx = prev.prescriptions.filter(rx => belongsToHospital(rx, activeHosp));
+    const prevScopedDisp = prev.dispenseRecords.filter(d => belongsToHospital(d, activeHosp));
+
+    const prevRxSig = prevScopedRx.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
+    const nextRxSig = snapshot.prescriptions.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
+
+    if (
+      hospitalPatientSignature(prevScopedPatients) === hospitalPatientSignature(snapshot.patients) &&
+      hospitalTokenSignature(prevScopedTokens) === hospitalTokenSignature(snapshot.queueTokens) &&
+      prevScopedReports.map(r => `${r.id}:${r.status}`).sort().join('|') === snapshot.clinicalReports.map(r => `${r.id}:${r.status}`).sort().join('|') &&
+      prevRxSig === nextRxSig &&
+      prevScopedDisp.length === snapshot.dispenseRecords.length
+    ) {
+      return prev;
+    }
+
     const otherPatients = prev.patients.filter(p => !belongsToHospital(p, activeHosp));
     const otherTokens = prev.queueTokens.filter(t => !belongsToHospital(t, activeHosp));
     const otherReports = prev.clinicalReports.filter(r => !belongsToHospital(r, activeHosp));
@@ -1980,7 +2086,7 @@ export function hydrateHospitalWorkspaceAction(snapshot: {
       prescriptions: [...snapshot.prescriptions, ...otherPrescriptions],
       dispenseRecords: [...snapshot.dispenseRecords, ...otherDispenses],
     };
-  }, true);
+  }, true, true);
 }
 
 export function upsertPublicPatientPassAction(payload: {
@@ -2000,14 +2106,56 @@ export function upsertPublicPatientPassAction(payload: {
   const nextHistory = payload.isRefresh ? state.navigationHistory : pushNavigationHistory('Sign In Gate');
   updateState(prev => {
     const p = payload.patient;
-    const nextPatients = [p, ...prev.patients.filter(x => x.id !== p.id && x.uhid !== p.uhid)];
+    const targetHospRef: Hospital = payload.hospitalCode
+      ? { ...prev.currentHospital, id: p.hospitalId || prev.currentHospital.id, code: payload.hospitalCode }
+      : prev.currentHospital;
+
+    const sameHospitalCheck = (rec: { hospitalId?: string; hospitalCode?: string }) =>
+      belongsToHospital(rec, prev.currentHospital) || belongsToHospital(rec, targetHospRef);
+
     const otherHospitalTokens = prev.queueTokens.filter(
-      t => t.patientId !== p.id && !belongsToHospital(t, prev.currentHospital)
+      t => t.patientId !== p.id && !sameHospitalCheck(t)
     );
     const activeHospitalPeerTokens = Array.isArray(payload.hospitalActiveTokens)
       ? payload.hospitalActiveTokens
-      : prev.queueTokens.filter(t => t.patientId !== p.id && belongsToHospital(t, prev.currentHospital));
-    const nextTokens = [...payload.tokens, ...activeHospitalPeerTokens, ...otherHospitalTokens];
+      : prev.queueTokens.filter(t => t.patientId !== p.id && sameHospitalCheck(t));
+
+    // Deduplicate strictly by token id so peer/self tokens never double-count
+    const seenTokIds = new Set<string>();
+    const dedupedHospitalTokens = [...payload.tokens, ...activeHospitalPeerTokens].filter(t => {
+      if (seenTokIds.has(t.id)) return false;
+      seenTokIds.add(t.id);
+      return true;
+    });
+    const nextTokens = [...dedupedHospitalTokens, ...otherHospitalTokens];
+
+    // If periodic background poll has zero clinical/queue changes, avoid mutating array identity or broadcasting across tabs
+    if (payload.isRefresh) {
+      const existingPatient = prev.patients.find(x => x.id === p.id || x.uhid === p.uhid);
+      const prevHospTokens = prev.queueTokens.filter(t => t.patientId === p.id || sameHospitalCheck(t));
+      const prevPatientReports = prev.clinicalReports.filter(r => r.patientId === p.id);
+      const prevPatientRx = prev.prescriptions.filter(rx => rx.patientId === p.id);
+      const prevPatientDisp = prev.dispenseRecords.filter(d => d.patientId === p.id);
+
+      const patientUnchanged =
+        Boolean(existingPatient) &&
+        hospitalPatientSignature([existingPatient!]) === hospitalPatientSignature([p]);
+      const tokensUnchanged =
+        hospitalTokenSignature(prevHospTokens) === hospitalTokenSignature(dedupedHospitalTokens);
+      const reportsUnchanged =
+        prevPatientReports.map(r => `${r.id}:${r.status}`).sort().join('|') ===
+        payload.reports.map(r => `${r.id}:${r.status}`).sort().join('|');
+      const rxUnchanged =
+        prevPatientRx.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|') ===
+        payload.prescriptions.map(rx => `${rx.id}:${rx.status}:${rx.medications.map(m => `${m.id}:${Boolean(m.dispensed)}`).join(',')}`).sort().join('|');
+      const dispUnchanged = prevPatientDisp.length === payload.dispenses.length;
+
+      if (patientUnchanged && tokensUnchanged && reportsUnchanged && rxUnchanged && dispUnchanged) {
+        return prev;
+      }
+    }
+
+    const nextPatients = [p, ...prev.patients.filter(x => x.id !== p.id && x.uhid !== p.uhid)];
     const nextReports = [...payload.reports, ...prev.clinicalReports.filter(r => r.patientId !== p.id)];
     const nextRx = [...payload.prescriptions, ...prev.prescriptions.filter(rx => rx.patientId !== p.id)];
     const nextDisp = [...payload.dispenses, ...prev.dispenseRecords.filter(d => d.patientId !== p.id)];
@@ -2051,7 +2199,7 @@ export function upsertPublicPatientPassAction(payload: {
       },
       ...(payload.isRefresh ? {} : { toastNotification: `Live pass loaded: ${p.name} (${p.uhid})` }),
     };
-  }, true);
+  }, true, true);
 }
 
 /**
@@ -2117,37 +2265,22 @@ export function registerPublicPatientAction(data: {
  */
 export function loadDoctorDemoPatientsAction() {
   updateState(prev => {
-    const dataset = createCanonicalDemoDataset(prev.currentHospital, prev.currentUser);
-    const demoPatIds = new Set(dataset.patients.map(p => p.id));
-    const demoTokIds = new Set(dataset.queueTokens.map(t => t.id));
-    const demoRepIds = new Set(dataset.clinicalReports.map(r => r.id));
-    const demoRxIds = new Set(dataset.prescriptions.map(rx => rx.id));
+    const activeHosp = prev.currentHospital;
+    const {
+      demoPatIds,
+      demoTokIds,
+      demoRepIds,
+      demoRxIds,
+      scopedDemoPatients,
+      scopedDemoTokens,
+      scopedDemoReports,
+      scopedDemoPrescriptions,
+    } = buildScopedDemoDataset(activeHosp, prev.currentUser);
 
-    const dynamicPatients = prev.patients.filter(p => !demoPatIds.has(p.id));
-    const dynamicTokens = prev.queueTokens.filter(t => !demoTokIds.has(t.id));
-    const dynamicReports = prev.clinicalReports.filter(r => !demoRepIds.has(r.id));
-    const dynamicPrescriptions = prev.prescriptions.filter(rx => !demoRxIds.has(rx.id));
-
-    const scopedDemoPatients = dataset.patients.map(p => ({
-      ...p,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoTokens = dataset.queueTokens.map(t => ({
-      ...t,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoReports = dataset.clinicalReports.map(r => ({
-      ...r,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
-    const scopedDemoPrescriptions = dataset.prescriptions.map(rx => ({
-      ...rx,
-      hospitalId: prev.currentHospital.id,
-      hospitalCode: prev.currentHospital.code
-    }));
+    const dynamicPatients = prev.patients.filter(p => !belongsToHospital(p, activeHosp) || !demoPatIds.has(p.id));
+    const dynamicTokens = prev.queueTokens.filter(t => !belongsToHospital(t, activeHosp) || !demoTokIds.has(t.id));
+    const dynamicReports = prev.clinicalReports.filter(r => !belongsToHospital(r, activeHosp) || !demoRepIds.has(r.id));
+    const dynamicPrescriptions = prev.prescriptions.filter(rx => !belongsToHospital(rx, activeHosp) || !demoRxIds.has(rx.id));
 
     return {
       ...prev,
@@ -2251,6 +2384,8 @@ export function setHospitalByCodeAction(code: string) {
       ...prev,
       currentHospital: targetHosp,
       currentUser: updatedUser,
+      selectedPatientId: resolveSelectedPatient(prev.patients, prev.selectedPatientId, prev.activeRole, targetHosp)?.id ?? null,
+      callingAlert: null,
       departments: getDepartmentsForHospital(targetHosp.code || targetHosp.id),
       counters: getCountersForHospital(targetHosp.code || targetHosp.id)
     };
@@ -2315,6 +2450,8 @@ export function loginDoctorAction(
     currentHospital: targetHosp,
     departments: getDepartmentsForHospital(targetHosp.code || targetHosp.id),
     counters: getCountersForHospital(targetHosp.code || targetHosp.id),
+    selectedPatientId: resolveSelectedPatient(prev.patients, null, 'doctor', targetHosp)?.id ?? null,
+    callingAlert: null,
     currentUser: {
       id: `doc-${Date.now()}`,
       role: 'doctor',
@@ -2368,6 +2505,8 @@ export function loginLabTechAction(
     currentHospital: targetHosp,
     departments: targetDepts,
     counters: targetCounters,
+    selectedPatientId: resolveSelectedPatient(prev.patients, null, 'doctor', targetHosp)?.id ?? null,
+    callingAlert: null,
     activeBayDepartmentId: dept.id,
     currentUser: {
       id: counter?.id || `tech-${Date.now()}`,
@@ -2413,6 +2552,8 @@ export function loginPharmacistAction(
     currentHospital: targetHosp,
     departments: getDepartmentsForHospital(targetHosp.code || targetHosp.id),
     counters: getCountersForHospital(targetHosp.code || targetHosp.id),
+    selectedPatientId: resolveSelectedPatient(prev.patients, null, 'doctor', targetHosp)?.id ?? null,
+    callingAlert: null,
     currentUser: {
       id: `pharm-${Date.now()}-${nextAtomicSeq()}`,
       role: 'pharmacist',
@@ -2637,38 +2778,50 @@ export function dispenseMedicationsAction(
   return createdRecord;
 }
 
+function matchPatientByQuery(p: Patient, q: string, digitsOnly: string): boolean {
+  const nameMatch = p.name.toLowerCase().includes(q);
+  const uhidMatch = p.uhid.toLowerCase().includes(q);
+  const tokenMatch = p.opdTokenNumber?.toLowerCase().includes(q);
+  const qrMatch = p.qrSessionId?.toLowerCase().includes(q);
+  const phoneMatch = digitsOnly.length >= 3 && p.contact.replace(/\D/g, '').includes(digitsOnly);
+  return Boolean(nameMatch || uhidMatch || tokenMatch || qrMatch || phoneMatch);
+}
+
 /**
- * Search Pre-registered Patients across UHID, Name, Token, QR, or Contact
+ * Search Pre-registered Patients across UHID, Name, Token, QR, or Contact (strictly current hospital)
  */
 export function searchPreRegisteredPatientsAction(query: string): Patient[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const digitsOnly = q.replace(/\D/g, '');
 
-  return state.patients.filter(p => {
-    if (!belongsToHospital(p, state.currentHospital)) return false;
-    const nameMatch = p.name.toLowerCase().includes(q);
-    const uhidMatch = p.uhid.toLowerCase().includes(q);
-    const tokenMatch = p.opdTokenNumber?.toLowerCase().includes(q);
-    const qrMatch = p.qrSessionId?.toLowerCase().includes(q);
-    const phoneMatch = digitsOnly.length >= 3 && p.contact.replace(/\D/g, '').includes(digitsOnly);
-    return nameMatch || uhidMatch || tokenMatch || qrMatch || phoneMatch;
-  });
+  return state.patients.filter(p => belongsToHospital(p, state.currentHospital) && matchPatientByQuery(p, q, digitsOnly));
 }
 
 /**
- * Directly authenticate and open a pre-registered patient's pass
+ * Directly authenticate and open a pre-registered patient's pass (isolates hospital if pass belongs elsewhere)
  */
 export function selectAndLoginPatientAction(patientId: string): boolean {
-  const pat = state.patients.find(p => p.id === patientId && belongsToHospital(p, state.currentHospital));
+  const pat =
+    state.patients.find(p => p.id === patientId && belongsToHospital(p, state.currentHospital)) ||
+    state.patients.find(p => p.id === patientId);
   if (!pat) return false;
+
+  const targetHosp =
+    (pat.hospitalCode ? findHospitalByQuery(pat.hospitalCode) : undefined) ||
+    (pat.hospitalId ? REGISTERED_HOSPITALS.find(h => h.id === pat.hospitalId) : undefined) ||
+    state.currentHospital;
 
   const nextHistory = pushNavigationHistory(state.currentUser?.role === 'doctor' ? 'Doctor Workstation' : 'Diagnostic Workstation');
 
   updateState(prev => ({
     ...prev,
     navigationHistory: nextHistory,
+    currentHospital: targetHosp,
+    departments: getDepartmentsForHospital(targetHosp.code || targetHosp.id),
+    counters: getCountersForHospital(targetHosp.code || targetHosp.id),
     selectedPatientId: pat.id,
+    callingAlert: null,
     currentUser: {
       id: pat.id,
       role: 'patient',
@@ -2683,7 +2836,7 @@ export function selectAndLoginPatientAction(patientId: string): boolean {
 }
 
 /**
- * Explicit Patient Search / Pass Lookup (ZERO silent demo fallback)
+ * Explicit Patient Search / Pass Lookup (hospital-isolated, with clean cross-hospital switch for direct pass lookup)
  */
 export function loginPatientLookupAction(query: string): { success: boolean; error?: string; patients?: Patient[] } {
   const clean = query.trim();
@@ -2698,11 +2851,23 @@ export function loginPatientLookupAction(query: string): { success: boolean; err
     return { success: true, patients: matches };
   }
 
-  // Only allow explicit canonical demo key when store has no live patients yet
+  const q = clean.toLowerCase();
+  const digitsOnly = q.replace(/\D/g, '');
+  const crossHospitalMatches = state.patients.filter(p => matchPatientByQuery(p, q, digitsOnly));
+  if (crossHospitalMatches.length === 1) {
+    selectAndLoginPatientAction(crossHospitalMatches[0].id);
+    return { success: true, patients: crossHospitalMatches };
+  }
+  if (crossHospitalMatches.length > 1) {
+    return { success: true, patients: crossHospitalMatches };
+  }
+
+  // Only allow explicit canonical demo key inside DEFAULT_HOSPITAL (MAX-01) when it has no patients yet
   const upper = clean.toUpperCase();
-  if (state.patients.length === 0 && (upper === 'QC-9411' || upper === 'QC-2026-9411')) {
+  const defaultHospPatients = state.patients.filter(p => belongsToHospital(p, DEFAULT_HOSPITAL));
+  if (defaultHospPatients.length === 0 && (upper === 'QC-9411' || upper === 'QC-2026-9411')) {
     loadDemoScenarioAction();
-    const demoPat = state.patients.find(p => p.id === 'pat-rameshwar');
+    const demoPat = state.patients.find(p => p.id === 'pat-rameshwar' && belongsToHospital(p, DEFAULT_HOSPITAL));
     if (demoPat) {
       return { success: true, patients: [demoPat] };
     }
@@ -2791,6 +2956,12 @@ export function loginAsPatientWithSessionAction(sessionIdOrUhid: string, payload
     p => belongsToHospital(p, state.currentHospital) && (p.qrSessionId.toUpperCase() === clean || p.uhid.toUpperCase() === clean)
   );
 
+  if (!patient && !payloadBase64) {
+    patient = state.patients.find(
+      p => p.qrSessionId.toUpperCase() === clean || p.uhid.toUpperCase() === clean || p.opdTokenNumber?.toUpperCase() === clean
+    );
+  }
+
   if (!patient) {
     if (payloadBase64) {
       const decoded = parseAndValidateQrPayload(payloadBase64, clean, state.currentHospital);
@@ -2831,17 +3002,25 @@ export function loginAsPatientWithSessionAction(sessionIdOrUhid: string, payload
       }
     } else if (clean === 'QC-9411' || clean === 'QC-2026-9411') {
       loadDemoScenarioAction();
-      patient = state.patients.find(p => p.qrSessionId === 'QC-9411');
+      patient = state.patients.find(p => p.qrSessionId === 'QC-9411' && belongsToHospital(p, DEFAULT_HOSPITAL));
     }
   }
 
   if (patient) {
+    const patHospital =
+      (patient.hospitalCode ? findHospitalByQuery(patient.hospitalCode) : undefined) ||
+      (patient.hospitalId ? REGISTERED_HOSPITALS.find(h => h.id === patient.hospitalId) : undefined) ||
+      state.currentHospital;
     clearTokens();
     const nextHistory = pushNavigationHistory('Sign In Gate');
     updateState(prev => ({
       ...prev,
       navigationHistory: nextHistory,
+      currentHospital: patHospital,
+      departments: getDepartmentsForHospital(patHospital.code || patHospital.id),
+      counters: getCountersForHospital(patHospital.code || patHospital.id),
       selectedPatientId: patient!.id,
+      callingAlert: null,
       activeRole: 'patient',
       currentUser: {
         id: patient!.id,

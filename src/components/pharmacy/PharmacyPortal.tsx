@@ -8,13 +8,18 @@ import {
 import { PortalSidebar } from '../common/PortalSidebar';
 import {
   pharmacyApi,
+  workspaceApi,
   getAccessToken,
   ApiPatientSummary,
   ApiPrescription,
   ApiMedication,
   ApiDispenseRecord
 } from '../../api/client';
-import { useHospitalStore, belongsToHospital } from '../../store/useHospitalStore';
+import {
+  useHospitalStore,
+  belongsToHospital,
+  hydrateHospitalWorkspaceAction
+} from '../../store/useHospitalStore';
 import { Patient, Prescription } from '../../types';
 
 interface PharmacyPortalProps {
@@ -339,6 +344,10 @@ export const PharmacyPortal: React.FC<PharmacyPortalProps> = ({ pharmacistName, 
             setApiDispenses(hist.records || []);
           } catch {}
         }
+        try {
+          const snap = await workspaceApi.getSnapshot(currentHospital.code);
+          hydrateHospitalWorkspaceAction(snap);
+        } catch {}
         setSelectedMedIds(new Set());
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Dispense failed');

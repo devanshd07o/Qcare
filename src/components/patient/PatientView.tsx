@@ -309,7 +309,9 @@ export const PatientView: React.FC = () => {
             departments={departments}
             counters={counters}
             queueTokens={queueTokens}
+            prescriptions={patientPrescriptions}
             onSelectManualTest={testId => manuallySwitchNextTest(selectedPatient.id, testId)}
+            onViewPrescriptions={() => setActiveTab('prescriptions')}
             onViewReports={(testId) => {
               setFocusedReportTestId(testId || null);
               setPrefillUploadTest(null);

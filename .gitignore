@@ -17,6 +17,7 @@ dist-ssr
 *.db
 *.db-journal
 public/screenshots_verified/
+.netlify/
 
 # Editor directories and files
 .vscode/*

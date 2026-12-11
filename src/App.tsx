@@ -9,11 +9,18 @@ import {
 } from './store/useHospitalStore';
 import { canSyncBackend, fetchHospitalSnapshotFromBackend } from './api/syncBridge';
 import { workspaceApi } from './api/client';
-import { AuthScreen } from './components/auth/AuthScreen';
 import { LandingPage, NavigateToLoginOptions } from './components/public/LandingPage';
+import type { PublicInfoRoute } from './components/public/PublicInfoPages';
 import { Header } from './components/common/Header';
 import { GlobalTooltip } from './components/common/GlobalTooltip';
 import { SiteFooter } from './components/common/SiteFooter';
+
+const AuthScreen = lazy(() =>
+  import('./components/auth/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const PublicInfoPages = lazy(() =>
+  import('./components/public/PublicInfoPages').then((m) => ({ default: m.PublicInfoPages }))
+);
 
 const DoctorPortal = lazy(() =>
   import('./components/doctor/DoctorPortal').then((m) => ({ default: m.DoctorPortal }))
@@ -43,6 +50,8 @@ export default function App() {
   const {
     currentUser,
     activeRole,
+    activeLanguage,
+    setLanguage,
     doctorSidebarExpanded,
     currentHospital,
     selectedPatient,
@@ -51,18 +60,38 @@ export default function App() {
     loginAsPatientWithSession
   } = useHospitalStore();
 
-  const readPublicRouteFromUrl = (): 'home' | 'login' => {
+  type PublicView = 'home' | 'login' | PublicInfoRoute;
+
+  const readPublicRouteFromUrl = (): PublicView => {
     if (typeof window === 'undefined') return 'home';
     const path = window.location.pathname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
-    if (path === '/login' || path.startsWith('/login/') || params.get('view') === 'login') {
+    const viewParam = (params.get('view') || '').toLowerCase();
+    if (path === '/contact' || path.startsWith('/contact/') || viewParam === 'contact') return 'contact';
+    if (path === '/privacy' || path.startsWith('/privacy/') || viewParam === 'privacy') return 'privacy';
+    if (path === '/terms' || path.startsWith('/terms/') || viewParam === 'terms') return 'terms';
+    if (path === '/login' || path.startsWith('/login/') || viewParam === 'login') {
       return 'login';
     }
     return 'home';
   };
 
-  const [publicView, setPublicView] = useState<'home' | 'login'>(readPublicRouteFromUrl);
-  const [loginRouteOpts, setLoginRouteOpts] = useState<NavigateToLoginOptions>({});
+  const readLoginOptsFromUrl = (): NavigateToLoginOptions => {
+    if (typeof window === 'undefined') return {};
+    const params = new URLSearchParams(window.location.search);
+    const rawTab = params.get('tab');
+    const rawMode = params.get('mode');
+    const rawHosp = params.get('hospital') || params.get('h') || undefined;
+    const tab =
+      rawTab === 'staff' || rawTab === 'lab' || rawTab === 'pharmacy' || rawTab === 'patient'
+        ? rawTab
+        : undefined;
+    const patientMode = rawMode === 'register' || rawMode === 'lookup' ? rawMode : undefined;
+    return { tab, patientMode, hospitalCode: rawHosp || undefined };
+  };
+
+  const [publicView, setPublicView] = useState<PublicView>(readPublicRouteFromUrl);
+  const [loginRouteOpts, setLoginRouteOpts] = useState<NavigateToLoginOptions>(readLoginOptsFromUrl);
 
   const navigateToLogin = useCallback((opts?: NavigateToLoginOptions) => {
     setLoginRouteOpts(opts || {});
@@ -90,6 +119,16 @@ export default function App() {
     }
   }, []);
 
+  const navigateToInfoPage = useCallback((page: PublicInfoRoute) => {
+    setPublicView(page);
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.pushState({ qcare: true, view: page }, '', `/${page}`);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } catch {}
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       (window as any).__hospitalStore = useHospitalStore;
@@ -108,6 +147,7 @@ export default function App() {
       if (!handled) {
         const nextPublic = readPublicRouteFromUrl();
         setPublicView(nextPublic);
+        setLoginRouteOpts(readLoginOptsFromUrl());
       }
     };
 
@@ -202,17 +242,34 @@ export default function App() {
   }, [toastNotification, dismissToast]);
 
   if (!currentUser) {
-    if (publicView === 'login') {
+    if (publicView === 'contact' || publicView === 'privacy' || publicView === 'terms') {
       return (
-        <AuthScreen
-          initialTab={loginRouteOpts.tab}
-          initialPatientMode={loginRouteOpts.patientMode}
-          initialHospitalCode={loginRouteOpts.hospitalCode}
-          onBackToHome={navigateToHome}
-        />
+        <Suspense fallback={<PortalLoadingFallback />}>
+          <PublicInfoPages
+            page={publicView}
+            lang={activeLanguage}
+            onToggleLanguage={() => setLanguage(activeLanguage === 'en' ? 'hi' : 'en')}
+            onBackHome={navigateToHome}
+            onNavigatePage={navigateToInfoPage}
+            onOpenLogin={() => navigateToLogin({ tab: 'patient', patientMode: 'lookup' })}
+          />
+        </Suspense>
       );
     }
-    return <LandingPage onNavigateLogin={navigateToLogin} />;
+    if (publicView === 'login') {
+      return (
+        <Suspense fallback={<PortalLoadingFallback />}>
+          <AuthScreen
+            initialTab={loginRouteOpts.tab}
+            initialPatientMode={loginRouteOpts.patientMode}
+            initialHospitalCode={loginRouteOpts.hospitalCode}
+            onBackToHome={navigateToHome}
+            onNavigateInfo={navigateToInfoPage}
+          />
+        </Suspense>
+      );
+    }
+    return <LandingPage onNavigateLogin={navigateToLogin} onNavigateInfo={navigateToInfoPage} />;
   }
 
   return (

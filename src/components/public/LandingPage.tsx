@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { MapPin, Menu, X } from 'lucide-react';
 import {
   REGISTERED_HOSPITALS,
   extractHospitalCities,
@@ -11,6 +11,7 @@ import { workspaceApi } from '../../api/client';
 import { ContactHospitalForm } from './ContactHospitalModal';
 import { QCareHospitalSearchBar } from './HospitalSearchBar';
 import { QCareVisitWalkthrough } from './ClinicalWalkthrough';
+import { PublicInfoRoute } from './PublicInfoPages';
 import {
   GalleryFrameItem,
   QCareBlurFade,
@@ -46,6 +47,7 @@ export interface NavigateToLoginOptions {
 
 interface LandingPageProps {
   onNavigateLogin: (opts?: NavigateToLoginOptions) => void;
+  onNavigateInfo?: (page: PublicInfoRoute) => void;
 }
 
 const GALLERY_FRAMES: GalleryFrameItem[] = [
@@ -83,9 +85,9 @@ const GALLERY_FRAMES: GalleryFrameItem[] = [
   },
 ];
 
-const INITIAL_VISIBLE_HOSPITALS = 3;
+const MAX_HOSPITAL_RESULTS = 48;
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin, onNavigateInfo }) => {
   const { activeLanguage: lang, setLanguage, loginPatientLookup } = useHospitalStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -94,20 +96,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
   const [quickPassError, setQuickPassError] = useState('');
   const [setupExpanded, setSetupExpanded] = useState(false);
 
-  // Scalable Hospital Directory State (handles 6 to 1,800+ hospitals smoothly)
+  // Scalable Hospital Directory State (shows 6 comfortably, internal scroll for more + search across full directory)
   const [hospitalSearch, setHospitalSearch] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [pickedHospital, setPickedHospital] = useState<Hospital | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_HOSPITALS);
 
   const areaFilters = useMemo(() => extractHospitalCities().slice(0, 6), []);
   const directoryResult = useMemo(
     () =>
       searchHospitalsDirectory(hospitalSearch, {
         city: cityFilter,
-        limit: visibleLimit,
+        limit: MAX_HOSPITAL_RESULTS,
       }),
-    [hospitalSearch, cityFilter, visibleLimit]
+    [hospitalSearch, cityFilter]
   );
   const displayedHospitals = pickedHospital ? [pickedHospital] : directoryResult.items;
 
@@ -179,19 +180,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
           1. STICKY PILL HEADER (Seamlessly flows into expanded rounded Hero canopy)
          ======================================================== */}
       <header className="qc-sticky-header sticky top-0 z-[70]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[70px] flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-[64px] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="flex items-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-full px-2 py-1 transition-transform duration-200 hover:-translate-y-0.5"
+            className="flex items-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-full px-1.5 py-1 transition-transform duration-200 hover:-translate-y-0.5"
             aria-label="QCare Home"
           >
-            <img src="/logo-glossy.png" alt="QCare" className="h-8 sm:h-9 w-auto object-contain select-none" />
+            <img src="/logo-glossy.png" alt="QCare" className="h-10 sm:h-[46px] w-auto object-contain select-none" />
           </button>
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
+            className="hidden lg:flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-page)] p-1"
           >
             <button
               type="button"
@@ -205,7 +206,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               onClick={() => scrollToSection('how-it-works')}
               className="qc-header-pill"
             >
-              {lang === 'hi' ? 'यह कैसे काम करता है' : 'How It Works'}
+              {lang === 'hi' ? 'प्रक्रिया' : 'How It Works'}
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('about')}
+              className="qc-header-pill"
+            >
+              {lang === 'hi' ? 'हमारे बारे में' : 'About Us'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateInfo?.('contact')}
+              className="qc-header-pill"
+            >
+              {lang === 'hi' ? 'संपर्क' : 'Contact'}
             </button>
             <button
               type="button"
@@ -239,7 +254,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-expanded={mobileMenuOpen}
               aria-label="Toggle navigation menu"
-              className="md:hidden min-h-[44px] min-w-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-sm"
+              className="lg:hidden min-h-[44px] min-w-[44px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-sm"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -247,7 +262,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
+          <div className="lg:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
             <button
               type="button"
               onClick={() => scrollToSection('hospitals')}
@@ -261,6 +276,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
               {lang === 'hi' ? 'यह कैसे काम करता है' : 'How It Works'}
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('about')}
+              className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
+            >
+              {lang === 'hi' ? 'हमारे बारे में' : 'About Us'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigateInfo?.('contact');
+              }}
+              className="qc-header-pill w-full !justify-start !bg-[var(--bg-page)] !border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
+            >
+              {lang === 'hi' ? 'संपर्क करें' : 'Contact Us'}
             </button>
             <button
               type="button"
@@ -294,10 +326,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
             cr={1.1}
             className="opacity-65 [mask-image:radial-gradient(ellipse_at_72%_35%,white_15%,transparent_76%)]"
           />
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-14 sm:pt-14 sm:pb-20 lg:pt-16 lg:pb-24">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-9 lg:gap-12 items-center">
-              <div className="lg:col-span-6 space-y-6 sm:space-y-7 min-w-0">
-                <div className="space-y-3.5">
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-8 sm:pt-7 sm:pb-10 lg:pt-8 lg:pb-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+              <div className="lg:col-span-6 space-y-4 sm:space-y-5 min-w-0">
+                <div className="space-y-2.5">
                   <QCareShinyText className="text-xs">
                     {lang === 'hi' ? 'अस्पताल OPD एवं जाँच सेवाएँ' : 'Hospital OPD & Lab Services'}
                   </QCareShinyText>
@@ -305,13 +337,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                   <QCareTextEffect
                     key={`hero-title-${lang}`}
                     as="h1"
-                    className="text-[2.15rem] sm:text-5xl lg:text-[3.15rem] font-bold tracking-tight leading-[1.1] text-[var(--text-primary)] text-balance"
+                    className="text-[2rem] sm:text-[2.65rem] lg:text-[2.95rem] font-bold tracking-tight leading-[1.08] text-[var(--text-primary)] text-balance"
                   >
                     {lang === 'hi' ? 'आपकी अस्पताल विज़िट, हर कदम स्पष्ट।' : 'Your hospital visit, step by step.'}
                   </QCareTextEffect>
 
                   <QCareBlurFade delay={0.12}>
-                    <p className="text-base sm:text-[1.125rem] leading-[1.65] text-[var(--text-secondary)] max-w-[46ch]">
+                    <p className="text-sm sm:text-base leading-[1.55] text-[var(--text-secondary)] max-w-[46ch]">
                       {lang === 'hi'
                         ? 'OPD के लिए पंजीकरण करें, अपना टोकन देखें, जाँच कक्ष खोजें और रिपोर्ट देखें।'
                         : 'Register for OPD, check your token, find test rooms and view your reports.'}
@@ -395,7 +427,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
         {/* ========================================================
             3. SCALABLE HOSPITAL FINDER (Built cleanly for 6 to 1,800+ hospitals)
            ======================================================== */}
-        <section id="hospitals" className="py-12 sm:py-16">
+        <section id="hospitals" className="scroll-mt-24 py-8 sm:py-10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
               <div className="space-y-1">
@@ -445,14 +477,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                 </div>
 
                 <div className="flex items-center justify-between lg:justify-end gap-3 text-xs font-semibold text-[var(--text-secondary)] tabular-nums shrink-0 px-1">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
+                    <MapPin className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                    {cityFilter === 'all'
+                      ? lang === 'hi'
+                        ? 'आस-पास · दिल्ली NCR'
+                        : 'Near You · Delhi NCR'
+                      : cityFilter}
+                  </span>
+                  <span className="text-slate-300">·</span>
                   <span>
                     {pickedHospital
                       ? lang === 'hi'
                         ? `चयनित: ${pickedHospital.code}`
                         : `Selected: ${pickedHospital.code}`
                       : lang === 'hi'
-                        ? `${directoryResult.totalCatalog} में से ${displayedHospitals.length} प्रदर्शित`
-                        : `Showing ${displayedHospitals.length} of ${directoryResult.totalMatched} matches`}
+                        ? `${displayedHospitals.length} अस्पताल`
+                        : `${displayedHospitals.length} ${displayedHospitals.length === 1 ? 'hospital' : 'hospitals'}`}
                   </span>
                   {pickedHospital && (
                     <button
@@ -505,85 +546,93 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
               </div>
             </div>
 
-            {/* Capped Responsive Hospital Cards (Pointer-Reactive QCareMagicCard, Honest Department Data Only) */}
+            {/* Max 6 Hospitals Comfortably Visible; Internal Vertical Scroll When More Match */}
             {displayedHospitals.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {displayedHospitals.map((hosp) => {
-                  const deptCount = hosp.departmentsList?.length || 0;
-                  const topDepts = (hosp.departmentsList || []).slice(0, 3);
-                  const diagCount = hosp.diagnosticServicesList?.length || 0;
+              <div
+                className={
+                  displayedHospitals.length > 6
+                    ? 'max-h-[480px] overflow-y-auto overscroll-auto pr-1.5 rounded-2xl'
+                    : ''
+                }
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {displayedHospitals.map((hosp) => {
+                    const deptCount = hosp.departmentsList?.length || 0;
+                    const topDepts = (hosp.departmentsList || []).slice(0, 3);
+                    const diagCount = hosp.diagnosticServicesList?.length || 0;
 
-                  return (
-                    <QCareMagicCard key={hosp.id} className="min-w-0 p-5 flex flex-col justify-between gap-4">
-                      <div className="space-y-3 min-w-0">
-                        <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-[var(--border-subtle)]">
-                          <span className="text-[11px] font-bold tracking-[0.14em] uppercase text-[var(--accent-primary)] tabular-nums">
-                            {hosp.code}
-                          </span>
-                          <span className="text-xs font-medium text-[var(--text-secondary)] truncate">
-                            {hosp.locality ? `${hosp.locality}, ${hosp.city}` : hosp.city}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0">
-                          <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-snug">
-                            {hosp.shortName}
-                          </h3>
-                          <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                            {hosp.name}
-                          </p>
-                        </div>
-
-                        {/* Honest Hospital Capabilities (Zero Single-Doctor Absurdity, Clean Spatial Density) */}
-                        <div className="space-y-2 pt-0.5 text-xs">
-                          <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)] tabular-nums">
-                            <span className="font-semibold text-[var(--text-primary)]">
-                              {deptCount > 0 ? `${deptCount} ${lang === 'hi' ? 'OPD विभाग' : 'OPD Departments'}` : 'Multi-Speciality OPD'}
-                              {diagCount > 0 ? ` · ${diagCount} ${lang === 'hi' ? 'जाँच सेवाएँ' : 'Labs & Imaging'}` : ''}
+                    return (
+                      <QCareMagicCard key={hosp.id} className="min-w-0 p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-3 min-w-0">
+                          <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-[var(--border-subtle)]">
+                            <span className="text-[11px] font-bold tracking-[0.14em] uppercase text-[var(--accent-primary)] tabular-nums">
+                              {hosp.code}
+                            </span>
+                            <span className="text-xs font-medium text-[var(--text-secondary)] truncate">
+                              {hosp.locality ? `${hosp.locality}, ${hosp.city}` : hosp.city}
                             </span>
                           </div>
-                          {topDepts.length > 0 && (
-                            <p className="text-xs text-[var(--text-secondary)] truncate">
-                              {topDepts.join(' · ')}
-                              {deptCount > 3 ? ` +${deptCount - 3}` : ''}
+
+                          <div className="min-w-0">
+                            <h3 className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-snug">
+                              {hosp.shortName}
+                            </h3>
+                            <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
+                              {hosp.name}
                             </p>
-                          )}
-                          <div className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
-                            {hosp.opdTimings || 'Mon–Sat · 08:30 AM – 02:00 PM'}
+                          </div>
+
+                          {/* Honest Hospital Capabilities (Zero Single-Doctor Absurdity, Clean Spatial Density) */}
+                          <div className="space-y-2 pt-0.5 text-xs">
+                            <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)] tabular-nums">
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {deptCount > 0 ? `${deptCount} ${lang === 'hi' ? 'OPD विभाग' : 'OPD Departments'}` : 'Multi-Speciality OPD'}
+                                {diagCount > 0 ? ` · ${diagCount} ${lang === 'hi' ? 'जाँच सेवाएँ' : 'Labs & Imaging'}` : ''}
+                              </span>
+                            </div>
+                            {topDepts.length > 0 && (
+                              <p className="text-xs text-[var(--text-secondary)] truncate">
+                                {topDepts.join(' · ')}
+                                {deptCount > 3 ? ` +${deptCount - 3}` : ''}
+                              </p>
+                            )}
+                            <div className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
+                              {hosp.opdTimings || 'Mon–Sat · 08:30 AM – 02:00 PM'}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]/70">
-                        <QCareSwipeButton
-                          onClick={() =>
-                            onNavigateLogin({
-                              tab: 'patient',
-                              patientMode: 'register',
-                              hospitalCode: hosp.code,
-                            })
-                          }
-                          className="text-xs px-3"
-                        >
-                          {lang === 'hi' ? 'पंजीकरण करें' : 'Register Visit'}
-                        </QCareSwipeButton>
+                        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]/70">
+                          <QCareSwipeButton
+                            onClick={() =>
+                              onNavigateLogin({
+                                tab: 'patient',
+                                patientMode: 'register',
+                                hospitalCode: hosp.code,
+                              })
+                            }
+                            className="text-xs px-3"
+                          >
+                            {lang === 'hi' ? 'पंजीकरण करें' : 'Register Visit'}
+                          </QCareSwipeButton>
 
-                        <QCareInteractiveHoverButton
-                          compact
-                          onClick={() =>
-                            onNavigateLogin({
-                              tab: 'staff',
-                              hospitalCode: hosp.code,
-                            })
-                          }
-                          className="px-3"
-                        >
-                          {lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}
-                        </QCareInteractiveHoverButton>
-                      </div>
-                    </QCareMagicCard>
-                  );
-                })}
+                          <QCareInteractiveHoverButton
+                            compact
+                            onClick={() =>
+                              onNavigateLogin({
+                                tab: 'staff',
+                                hospitalCode: hosp.code,
+                              })
+                            }
+                            className="px-3"
+                          >
+                            {lang === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}
+                          </QCareInteractiveHoverButton>
+                        </div>
+                      </QCareMagicCard>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center space-y-2">
@@ -603,47 +652,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
                 </button>
               </div>
             )}
-
-            {/* Scalable Pagination Trigger (Prevents Rendering Massive Card Lists) */}
-            {!pickedHospital && directoryResult.totalMatched > INITIAL_VISIBLE_HOSPITALS && (
-              <div className="flex justify-center pt-1">
-                {visibleLimit < directoryResult.totalMatched ? (
-                  <button
-                    type="button"
-                    onClick={() => setVisibleLimit((prev) => prev + 6)}
-                    className="qc-header-pill !min-h-[44px] !bg-[var(--bg-surface)] !border-[var(--border-tint)] !px-5 text-xs sm:text-sm font-semibold text-[var(--sidebar-bg)]"
-                  >
-                    {lang === 'hi'
-                      ? `और अस्पताल देखें (${directoryResult.totalMatched - visibleLimit} शेष)`
-                      : `Show More Hospitals (${directoryResult.totalMatched - visibleLimit} more)`}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setVisibleLimit(INITIAL_VISIBLE_HOSPITALS)}
-                    className="qc-header-pill !min-h-[44px] !bg-[var(--bg-surface)] !border-[var(--border-tint)] !px-5 text-xs sm:text-sm font-semibold text-[var(--text-secondary)]"
-                  >
-                    {lang === 'hi' ? 'कम दिखाएं' : 'Show Fewer Hospitals'}
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         </section>
 
         {/* ========================================================
-            4. INTERACTIVE VISIT WALKTHROUGH (Live Morphing Clinical Preview)
+            4. INTERACTIVE VISIT WALKTHROUGH (Auto-Cycling Simplified Preview)
            ======================================================== */}
-        <section id="how-it-works" className="pb-12 sm:pb-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        <section id="how-it-works" className="scroll-mt-24 pb-12 sm:pb-16">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                {lang === 'hi' ? 'अस्पताल विज़िट कैसे काम करती है' : 'How Your Hospital Visit Works'}
+                {lang === 'hi' ? 'लाइव पास, लैब और दवा काउंटर' : 'Live Pass, Lab & Pharmacy Preview'}
               </h2>
               <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-prose">
                 {lang === 'hi'
-                  ? 'नीचे प्रत्येक चरण पर क्लिक करके लाइव मरीज़ पास, कतार और रिपोर्ट प्रवाह देखें।'
-                  : 'Select any step below to preview the digital patient pass, room routing, and lab results flow.'}
+                  ? 'OPD टोकन से जाँच कक्ष, रिपोर्ट और दवा काउंटर तक वास्तविक स्क्रीन देखें।'
+                  : 'Preview the actual patient pass, test room queue, lab reports, and pharmacy view.'}
               </p>
             </div>
 
@@ -652,9 +676,79 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
         </section>
 
         {/* ========================================================
-            5. COLLAPSIBLE HOSPITAL SETUP REQUEST (Admin Only — Clean By Default)
+            5. ABOUT QCARE (Authentic Platform Purpose & Clinical Coordination)
            ======================================================== */}
-        <section id="add-hospital" className="pb-12 sm:pb-16">
+        <section id="about" className="scroll-mt-24 pb-12 sm:pb-16">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="rounded-2xl border border-[var(--border-tint)] bg-[var(--bg-surface)] p-6 sm:p-8 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+                <div className="space-y-1.5 max-w-prose">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--accent-primary)]">
+                    {lang === 'hi' ? 'हमारे बारे में' : 'About QCare'}
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                    {lang === 'hi'
+                      ? 'OPD से जाँच कक्ष और दवा काउंटर तक एक स्पष्ट रास्ता'
+                      : 'Built to remove guesswork from hospital OPD visits'}
+                  </h2>
+                  <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {lang === 'hi'
+                      ? 'QCare अस्पतालों में मरीज़ों, डॉक्टरों, लैब स्टाफ और फार्मेसी के बीच कतार और रिपोर्ट समन्वय को सरल बनाता है ताकि किसी को बार-बार पूछताछ काउंटर पर खड़ा न रहना पड़े।'
+                      : 'QCare connects OPD registration, lab queues, test reports, and pharmacy dispensing in one workspace so patients know which room to visit next and staff stay aligned.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigateInfo?.('contact')}
+                  className="qc-header-pill !min-h-[44px] !bg-[var(--bg-page)] !border-[var(--border-subtle)] !px-4 text-xs sm:text-sm font-semibold text-[var(--text-primary)] self-start md:self-auto shrink-0"
+                >
+                  {lang === 'hi' ? 'हमारी टीम से संपर्क करें' : 'Contact Support Team'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-4 space-y-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    {lang === 'hi' ? 'लाइव कतार पारदर्शिता' : 'Live Queue Visibility'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {lang === 'hi'
+                      ? 'प्रत्येक जाँच कक्ष के बाहर प्रतीक्षा कर रहे मरीज़ों की संख्या पहले से दिखती है।'
+                      : 'Shows current patient counts at each lab and scan counter before you walk to another floor.'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-4 space-y-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    {lang === 'hi' ? 'एकीकृत क्लिनिकल पोर्टल' : 'Connected Hospital Staff Desks'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {lang === 'hi'
+                      ? 'डॉक्टर OPD, लैब काउंटर और फार्मेसी सीधे एक ही अस्पताल कोड से जुड़े रहते हैं।'
+                      : 'Doctor OPD, diagnostic labs, and pharmacy counters update the same visit record cleanly without paper slips.'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)] p-4 space-y-1.5">
+                  <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                    {lang === 'hi' ? 'मोबाइल और हिंदी-प्रथम डिज़ाइन' : 'Clear Mobile & Hindi Experience'}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {lang === 'hi'
+                      ? 'तेज़ लोड होने वाली छवियों और सरल भाषा के साथ हर मरीज़ के लिए आसान उपयोग।'
+                      : 'Accessible English and Hindi labels with crisp hospital maps, progressive photo loading, and direct QR pass access.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ========================================================
+            6. COLLAPSIBLE HOSPITAL SETUP REQUEST (Admin Only — Clean By Default)
+           ======================================================== */}
+        <section id="add-hospital" className="scroll-mt-24 pb-12 sm:pb-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] overflow-hidden">
               <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -718,14 +812,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
       </main>
 
       {/* ========================================================
-          6. SIMPLIFIED FOOTER
+          7. STRUCTURED CLINICAL FOOTER (No Featured Hospital Codes Clutter)
          ======================================================== */}
       <footer className="bg-[var(--footer-bg)] text-[var(--footer-text)] border-t border-[var(--footer-border)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 space-y-7">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-start">
             <div className="md:col-span-5 space-y-3">
-              <div className="inline-flex h-9 items-center rounded-lg bg-white px-2.5">
-                <img src="/logo-glossy.png" alt="QCare" className="h-5 w-auto object-contain" />
+              <div className="inline-flex h-11 items-center rounded-xl bg-white px-3">
+                <img src="/logo-glossy.png" alt="QCare" className="h-7 w-auto object-contain" />
               </div>
               <p className="text-sm text-[var(--footer-muted)] leading-relaxed max-w-prose">
                 {lang === 'hi'
@@ -736,9 +830,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
 
             <div className="md:col-span-3 space-y-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--footer-muted)]">
-                {lang === 'hi' ? 'त्वरित लिंक' : 'Quick Links'}
+                {lang === 'hi' ? 'पोर्टल लिंक' : 'Portal Access'}
               </div>
-              <ul className="space-y-2 text-sm">
+              <ul className="space-y-2.5 text-sm">
                 <li>
                   <button
                     type="button"
@@ -780,36 +874,61 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigateLogin }) => 
 
             <div className="md:col-span-4 space-y-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-[var(--footer-muted)]">
-                {lang === 'hi' ? 'प्रमुख अस्पताल कोड' : 'Featured Hospital Codes'}
+                {lang === 'hi' ? 'जानकारी एवं नीतियाँ' : 'Information & Legal'}
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
-                {REGISTERED_HOSPITALS.slice(0, 4).map((h) => (
+              <ul className="space-y-2.5 text-sm">
+                <li>
                   <button
-                    key={h.id}
                     type="button"
-                    onClick={() => onNavigateLogin({ tab: 'patient', patientMode: 'register', hospitalCode: h.code })}
-                    className="px-2.5 py-2 rounded-lg bg-[var(--footer-surface)] hover:bg-[var(--footer-surface-hover)] text-left border border-[var(--footer-border)] cursor-pointer transition-colors duration-150"
+                    onClick={() => scrollToSection('about')}
+                    className="text-[var(--footer-text)] hover:text-[var(--footer-accent)] cursor-pointer transition-colors duration-150"
                   >
-                    <div className="font-bold text-white">{h.code}</div>
-                    <div className="text-[11px] text-[var(--footer-muted)] truncate">{h.shortName}</div>
+                    {lang === 'hi' ? 'हमारे बारे में' : 'About QCare'}
                   </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => scrollToSection('hospitals')}
-                className="text-xs font-semibold text-[var(--footer-accent)] hover:underline cursor-pointer"
-              >
-                {lang === 'hi'
-                  ? `सभी ${REGISTERED_HOSPITALS.length} अस्पतालों में खोजें ↑`
-                  : `Search across all ${REGISTERED_HOSPITALS.length} hospitals ↑`}
-              </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('how-it-works')}
+                    className="text-[var(--footer-text)] hover:text-[var(--footer-accent)] cursor-pointer transition-colors duration-150"
+                  >
+                    {lang === 'hi' ? 'विज़िट प्रक्रिया' : 'How It Works'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateInfo?.('contact')}
+                    className="text-[var(--footer-text)] hover:text-[var(--footer-accent)] cursor-pointer transition-colors duration-150"
+                  >
+                    {lang === 'hi' ? 'संपर्क करें' : 'Contact Us'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateInfo?.('privacy')}
+                    className="text-[var(--footer-text)] hover:text-[var(--footer-accent)] cursor-pointer transition-colors duration-150"
+                  >
+                    {lang === 'hi' ? 'गोपनीयता नीति' : 'Privacy Policy'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateInfo?.('terms')}
+                    className="text-[var(--footer-text)] hover:text-[var(--footer-accent)] cursor-pointer transition-colors duration-150"
+                  >
+                    {lang === 'hi' ? 'सेवा की शर्तें' : 'Terms of Service'}
+                  </button>
+                </li>
+              </ul>
             </div>
           </div>
 
           <div className="pt-6 border-t border-[var(--footer-border)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-[var(--footer-muted)]">
             <span>© 2026 QCare. All rights reserved.</span>
-            <span>onboarding@qcare.in</span>
+            <span>support@qcare.in · onboarding@qcare.in</span>
           </div>
         </div>
       </footer>

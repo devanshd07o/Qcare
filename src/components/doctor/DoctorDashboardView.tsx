@@ -405,7 +405,7 @@ export const DoctorDashboardView: React.FC<DoctorDashboardViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="flex-1 max-h-[296px] overflow-y-auto overscroll-contain">
+            <div className="flex-1 max-h-[296px] overflow-y-auto overscroll-auto">
               <table className="w-full text-left border-separate border-spacing-0">
                 <thead className="sticky top-0 z-10 bg-[#F8FAFC]">
                   <tr>
@@ -552,7 +552,7 @@ export const DoctorDashboardView: React.FC<DoctorDashboardViewProps> = ({
             </span>
           </div>
         ) : (
-          <div className="max-h-[220px] overflow-y-auto overscroll-contain divide-y divide-[#E2E8F0]">
+          <div className="max-h-[220px] overflow-y-auto overscroll-auto divide-y divide-[#E2E8F0]">
             {liveReviewReports.map(entry => {
               const testSummary = entry.reports
                 .slice(0, 2)

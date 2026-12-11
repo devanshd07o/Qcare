@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { QrCode, Activity, FileCheck2, Pill, ArrowRight, Clock } from 'lucide-react';
 import { QCareMagicCard, QCareTransitionPanel } from './AnimatedControls';
 
 /**
- * Interactive QCare Clinical Walkthrough & Notched Patient Pass Preview
+ * Interactive Auto-Looping QCare Clinical Walkthrough
  * Adapted & re-themed to QCare tokens from:
  * - D:\LetsCode\UI_COMPONENTS\kokonutui\components\kokonutui\boarding-pass.tsx (MIT)
  * - D:\LetsCode\UI_COMPONENTS\motion-primitives\components\core\transition-panel.tsx (MIT)
@@ -23,48 +23,89 @@ const WALKTHROUGH_STEPS: StepSpec[] = [
   {
     id: 0,
     num: '01',
-    enTitle: 'Register and Receive Pass',
-    hiTitle: 'पंजीकरण करें और पास पाएं',
-    enDesc: 'Complete OPD intake once to get a single hospital token and QR pass.',
-    hiDesc: 'ऑनलाइन या रिसेप्शन पर पंजीकरण कर एक ही डिजिटल टोकन व QR पास प्राप्त करें।',
-    tag: { en: 'Digital OPD Pass', hi: 'डिजिटल OPD पास' },
+    enTitle: 'Register and Get Your Token',
+    hiTitle: 'पंजीकरण करें और टोकन लें',
+    enDesc: 'Enter basic details once to get your OPD token and mobile pass.',
+    hiDesc: 'एक बार नाम व मोबाइल भरें और अपना OPD टोकन व पास तुरंत पाएं।',
+    tag: { en: 'Step 1 · OPD Pass', hi: 'चरण 1 · OPD पास' },
   },
   {
     id: 1,
     num: '02',
-    enTitle: 'Follow Shortest Test Queue',
-    hiTitle: 'सबसे छोटी जाँच कतार चुनें',
-    enDesc: 'Live queue counts highlight the fastest open diagnostic room next.',
-    hiDesc: 'लाइव कतार संख्या देखकर सबसे खाली जाँच कक्ष में पहले जाएं।',
-    tag: { en: 'Queue Routing', hi: 'लाइव कतार मार्गदर्शन' },
+    enTitle: 'Go to the Shortest Line',
+    hiTitle: 'सबसे खाली जाँच कमरे में जाएं',
+    enDesc: 'See how many patients are waiting and walk to the fastest open room.',
+    hiDesc: 'हर कमरे की लाइव लाइन देखें और जहाँ सबसे कम भीड़ हो, वहां पहले जाएं।',
+    tag: { en: 'Step 2 · Live Queue', hi: 'चरण 2 · लाइव लाइन' },
   },
   {
     id: 2,
     num: '03',
-    enTitle: 'Track Completed Lab Reports',
-    hiTitle: 'लैब जाँच रिपोर्ट देखें',
-    enDesc: 'Published lab values appear neatly organized without confusing codes.',
-    hiDesc: 'जाँच पूरी होते ही साफ-सुथरी रिपोर्ट सीधे मोबाइल पास पर खुलती है।',
-    tag: { en: 'Structured Results', hi: 'तैयार जाँच रिपोर्ट' },
+    enTitle: 'Check Your Test Reports',
+    hiTitle: 'मोबाइल पर रिपोर्ट देखें',
+    enDesc: 'As soon as the lab enters results, your report opens cleanly on your phone.',
+    hiDesc: 'जाँच पूरी होते ही साफ-सुथरी रिपोर्ट सीधे आपके फोन पर खुलती है।',
+    tag: { en: 'Step 3 · Lab Reports', hi: 'चरण 3 · लैब रिपोर्ट' },
   },
   {
     id: 3,
     num: '04',
-    enTitle: 'Collect Prescribed Medicines',
-    hiTitle: 'फार्मेसी से दवा लें',
-    enDesc: 'Signed digital prescriptions go straight to hospital pharmacy counters.',
-    hiDesc: 'डॉक्टर द्वारा स्वीकृत डिजिटल पर्ची पर अस्पताल फार्मेसी से दवा प्राप्त करें।',
-    tag: { en: 'Pharmacy Desk', hi: 'फार्मेसी वितरण' },
+    enTitle: 'Pick Up Medicines',
+    hiTitle: 'दवा काउंटर से दवा लें',
+    enDesc: 'Show your pass at the hospital pharmacy counter to collect prescribed medicines.',
+    hiDesc: 'डॉक्टर की पर्ची सीधे अस्पताल फार्मेसी में दिखती है—काउंटर से दवा प्राप्त करें।',
+    tag: { en: 'Step 4 · Pharmacy', hi: 'चरण 4 · दवा काउंटर' },
   },
 ];
 
 export const QCareVisitWalkthrough: React.FC<{ lang: 'en' | 'hi' }> = ({ lang }) => {
   const [activeStep, setActiveStep] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  useEffect(() => {
+    if (isPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveStep((prev) => (prev + 1) % WALKTHROUGH_STEPS.length);
+    }, 3600);
+    return () => window.clearInterval(timer);
+  }, [isPaused]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-      {/* Left Interactive Step Selector */}
-      <div className="lg:col-span-6 space-y-2.5">
+    <div
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
+      className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center"
+    >
+      {/* Mobile Direct Mode Bar (No verbose step stack on phones) */}
+      <div className="lg:hidden grid grid-cols-4 gap-1.5" role="tablist" aria-label="Hospital Desk Preview">
+        {[
+          { idx: 0, en: 'OPD Pass', hi: 'OPD पास' },
+          { idx: 1, en: 'Queues', hi: 'कतार' },
+          { idx: 2, en: 'Reports', hi: 'रिपोर्ट' },
+          { idx: 3, en: 'Pharmacy', hi: 'दवाइयाँ' },
+        ].map((chip) => {
+          const isActive = chip.idx === activeStep;
+          return (
+            <button
+              key={chip.idx}
+              type="button"
+              onClick={() => setActiveStep(chip.idx)}
+              className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer border ${
+                isActive
+                  ? 'bg-[var(--sidebar-bg)] text-white border-[var(--sidebar-bg)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]'
+              }`}
+            >
+              {lang === 'hi' ? chip.hi : chip.en}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Desktop Step Selector (Hidden on compact mobile viewports) */}
+      <div className="hidden lg:block lg:col-span-6 space-y-2.5">
         {WALKTHROUGH_STEPS.map((step, idx) => {
           const isActive = idx === activeStep;
           return (
